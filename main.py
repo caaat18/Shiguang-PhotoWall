@@ -102,7 +102,7 @@ class Window(QMainWindow):
         self.root.mkdir(exist_ok=True,parents=True)
         self.auto=self.root/'autosave.json'
         self.dark=not (self.root/'light').exists()
-        self.setWindowTitle('拾光  ·  年度照片墙  |  年度创作版');self.resize(1360,860);self.setMinimumSize(1000,620)
+        self.setWindowTitle('拾光照片墙');self.resize(1360,860);self.setMinimumSize(1000,620)
         self.setAcceptDrops(True)
         self.state=fresh();self.history=[];self.future=[];self.meta={};self.job=None
         main=QWidget();self.setCentralWidget(main);outer=layout(main,space=1)
@@ -111,7 +111,7 @@ class Window(QMainWindow):
         self.theme=button('',self.switch)
         self.undo=button('撤销',lambda:self.back(False));self.redo=button('重做',lambda:self.back(True))
         self.export=button('导出图片  ↗',self.output,'primary')
-        row(strip,label('拾光','brand'),label('年度照片墙'),None,button('新建',self.clear),button('打开工程',self.open),button('保存工程',self.save),self.undo,self.redo,self.theme,self.export)
+        row(strip,label('拾光照片墙','brand'),None,button('新建',self.clear),button('打开工程',self.open),button('保存工程',self.save),self.undo,self.redo,self.theme,self.export)
         content=layout(None,True,space=1);outer.addLayout(content,1)
         center=layout(None,margin=14,space=10);content.addLayout(center,1)
         self.count=label('','title');self.percent=button('100%',lambda:self.view.change(0))
@@ -243,8 +243,8 @@ class Window(QMainWindow):
         QToolTip{{background:{panel};color:{fg};border:1px solid {line};}}
         """)
     def plan(self):return self.state['plans'][self.state['index']]
-    def message(self,s):QMessageBox.information(self,'拾光',s)
-    def ask(self,s):return QMessageBox.question(self,'拾光',s)==QMessageBox.Yes
+    def message(self,s):QMessageBox.information(self,'拾光照片墙',s)
+    def ask(self,s):return QMessageBox.question(self,'拾光照片墙',s)==QMessageBox.Yes
     def remember(self):
         self.history.append(copy.deepcopy(self.state));self.history=self.history[-40:];self.future=[]
     def back(self,redo):
