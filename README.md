@@ -1,14 +1,20 @@
 # 拾光照片墙
 
-在 Windows 上把一年的照片拼成年份海报，或导出带音乐的 MP4。图片处理、视频编码、城市估算都在本机完成。默认年份为 2026，可以改为其他四位年份。
+在 Windows 和 Android 上把一年的照片拼成年份海报，或导出带音乐的 MP4。图片处理、视频编码、城市估算都在本机完成。默认年份为 2026，可以改为其他四位年份。
 
 ## 下载
+
+**[下载 Android 8.0 及以上版本（APK）](https://github.com/caaat18/Shiguang-PhotoWall/releases/latest/download/Shiguang-PhotoWall-Android.apk)**　·　[手机使用说明](android/README.md)
 
 **[下载 Windows x64 免安装版（ZIP，约 125 MB）](https://github.com/caaat18/Shiguang-PhotoWall/releases/latest/download/Shiguang-PhotoWall-Windows-x64.zip)**　·　[查看所有版本](https://github.com/caaat18/Shiguang-PhotoWall/releases)
 
 解压整个压缩包，双击 `拾光照片墙.exe` 即可运行，无需安装 Python。GitHub 自动生成的 Source code 压缩包仅供开发者使用。
 
 ## 使用
+
+两侧间距按单侧占画布宽度的比例设置，范围 2%～12%，新工程默认 8%。选择 4% 可恢复原模板间距。调整间距会重新排版。
+
+「时间回溯」默认在画面四个区域随机交替出场，每次预览或导出会重新抽取顺序，也可以切回拍摄时间。
 
 运行 Windows 发行包中的 `拾光照片墙.exe`，拖入照片或文件夹，选一套排版。拖动两张照片可交换位置，双击调整画面，右键锁定或替换。详细操作见 [使用说明](使用说明.txt)。
 
@@ -46,6 +52,7 @@ py -3.12 -m venv .venv
 
 | 文件 | 用途 |
 | --- | --- |
+| `android/` | Android 源码和 APK 构建脚本 |
 | `main.py` | Windows 界面、编辑、工程和批量导出 |
 | `wall.py` | 年份轮廓、排版、颜色排序、补边和渲染 |
 | `studio.py` | 数字材质、调色、摄影数据和信息栏 |

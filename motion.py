@@ -39,7 +39,18 @@ def frame_source(state,plan,meta,width,height,beats,full):
     complete=bg.copy();complete.paste(pic,(ox,oy))
     def box(s):
         x,y,r,b=s['box'];return (round(x*w/W),round(y*h/H),round(r*w/W),round(b*h/H))
-    items=sorted(plan,key=lambda s:meta[s['p']]['date'] if mode==1 else sum(box(s)[:2]))
+    if mode==1 and state.get('shuffleReveal',True):
+        groups=[[] for _ in range(4)]
+        for cell in plan:
+            x,y,r,b=cell['box']
+            groups[int(x+r>=W)+2*int(y+b>=H)].append(cell)
+        for group in groups:random.shuffle(group)
+        items=[]
+        while any(groups):
+            random.shuffle(groups)
+            items.extend(group.pop() for group in groups if group)
+    else:
+        items=sorted(plan,key=lambda s:meta[s['p']]['date'] if mode==1 else sum(box(s)[:2]))
     tiles=[(box(s),pic.crop(box(s))) for s in items]
     base=pic.copy()
     for rect,_ in tiles:base.paste('#14171d',rect)
@@ -50,7 +61,7 @@ def frame_source(state,plan,meta,width,height,beats,full):
             fill=dict(state,layout=1,footer=False)
             inner=arrange(fill,{p:meta[p] for p in state['paths']},2026)
             mosaic=render(fill,inner,meta,w,full)
-        for l,t,r,b in geometry(state['year'])[1]:
+        for l,t,r,b in geometry(state['year'],state.get('sides',4))[1]:
             if state.get('layout') in (1,2,3):hidden.paste(state['bg'],(round(l*w/W),round(t*h/H),round(r*w/W),round(b*h/H)))
             elif not state.get('layout'):
                 area=(round(l*w/W),round(t*h/H),round(r*w/W),round(b*h/H))

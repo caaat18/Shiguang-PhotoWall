@@ -7,7 +7,7 @@ styles=['原始渐变','磨砂玻璃','液态玻璃','金属银','香槟金','�
 layouts=['数字外拼图','数字内 · 纯色底','数字内 · 渐变底','数字内 · 主照片','内外双拼图','内彩外黑白']
 tones=['原图','电影感','日系清新','复古胶片','黑金夜景','低饱和','冷调蓝灰']
 animations=['照片汇聚','时间回溯','数字揭晓','镜头拉远','多米诺翻转','色彩点亮','音乐卡点','年份跨越']
-options=dict(style=0,direction=0,layout=0,tone=0,strength=55,footer=False,caption='',cover='',regions={},music='',animation=0,seconds=8,portrait=False,quality=1)
+options=dict(sides=8,shuffleReveal=True,style=0,direction=0,layout=0,tone=0,strength=55,footer=False,caption='',cover='',regions={},music='',animation=0,seconds=8,portrait=False,quality=1)
 def exifdetails(ex):
     data={}
     try:

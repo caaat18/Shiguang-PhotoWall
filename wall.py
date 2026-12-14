@@ -9,11 +9,19 @@ xs=[274,2047,3819,5588]
 segments=['abcdef','bc','abged','abgcd','fgbc','afgcd','afgecd','abc','abcdefg','abcdfg']
 modes=['均衡分散','冷色 → 暖色','暖色 → 冷色','明亮 → 暗沉','暗沉 → 明亮','随机排列','拍摄时间','四季流转','十二个月','昼夜交替','彩虹渐变','中心扩散','对角线渐变','黄金比例','自定义分区']
 default=['#fb7099','#ffaa7e','#fedc46']
-def geometry(year):
+widths=(1075,1072,1075,1075)
+def digit_starts(sides):
+    if sides==4:return xs  # preserve original template coordinates
+    left=round(W*sides/100)
+    space=W-2*left-sum(widths)
+    return [left+sum(widths[:i])+round(i*space/3) for i in range(4)]
+
+def geometry(year,sides=4):
     zones=[(0,0,W,Y),(0,B,W,H)]
     bars=[]
     prev=0
-    for x,end,d in zip(xs,[1349,3119,4894,6663],year):
+    for x,width,d in zip(digit_starts(sides),widths,year):
+        end=x+width
         zones.append((prev,Y,x,B))
         prev=end
         s=segments[int(d)]
@@ -101,7 +109,7 @@ def palettes(meta):
         [tint(c,l,.5) for c,l in zip(centers[::-1],[.73,.61,.46])]]
 
 def zones_for(state):
-    outer,inner=geometry(state['year'])
+    outer,inner=geometry(state['year'],state.get('sides',4))
     k=state.get('layout',0)
     if k in (1,2,3):return inner
     if k in (4,5):return outer+inner
@@ -115,12 +123,12 @@ def zones_for(state):
         return out
     return outer
 
-def region(rect,year):
+def region(rect,year,sides=4):
     x,y,r,b=rect
     cx=(x+r)/2;cy=(y+b)/2
     if cy<Y:return 1
     if cy>B:return 3
-    return 4 if any(l<=cx<u and t<=cy<v for l,t,u,v in geometry(year)[1]) else 2
+    return 4 if any(l<=cx<u and t<=cy<v for l,t,u,v in geometry(year,sides)[1]) else 2
 
 def grid(year,n,aspect,seed,zones):
     rng=random.Random(seed)
@@ -172,9 +180,9 @@ def arrange(state,meta,seed,old=None):
     if custom and not fixed:
         buckets={}
         digit_groups=mode==14 and state.get('layout') in (1,2,3)
-        for z in zones:buckets.setdefault(5+sum(z[0]>=left for left in xs[1:]) if digit_groups else region(z,state['year']),[]).append(z)
+        for z in zones:buckets.setdefault(5+sum(z[0]>=left for left in digit_starts(state.get('sides',4))[1:]) if digit_groups else region(z,state['year'],state.get('sides',4)),[]).append(z)
         if mode!=14:
-            buckets={2:[z for z in zones if region(z,state['year'])!=4],4:buckets[4]}
+            buckets={2:[z for z in zones if region(z,state['year'],state.get('sides',4))!=4],4:buckets[4]}
         tags=state.get('regions',{})
         needs={k:[] for k in buckets}
         for p in paths:
@@ -248,7 +256,7 @@ def arrange(state,meta,seed,old=None):
             x,y,r,b=rect;return (x+r)/2/W,(y+b)/2/H
         groups={}
         for i,a in enumerate(result):
-            if i not in fixed:groups.setdefault(region(a['box'],state['year'])==4 if state.get('layout')==4 else 0,[]).append(i)
+            if i not in fixed:groups.setdefault(region(a['box'],state['year'],state.get('sides',4))==4 if state.get('layout')==4 else 0,[]).append(i)
         for free in groups.values():
             photos=sorted([result[i]['p'] for i in free],key=key)
             for i,p in zip(sorted(free,key=location),photos):result[i]['p']=p
@@ -413,13 +421,13 @@ def render(state,plan,meta,width=1650,full=False):
             im=read(p,round(max(r-x,b-y)*1.35))
         else:im=thumb(p,meta[p]['m'])
         im=tone(im,state.get('tone',0),state.get('strength',55))
-        if layout==5 and region(s['box'],state['year'])!=4:im=ImageOps.grayscale(im).convert('RGB')
+        if layout==5 and region(s['box'],state['year'],state.get('sides',4))!=4:im=ImageOps.grayscale(im).convert('RGB')
         out.paste(tile(im,r-x,b-y,s['edit'],state['stretch'],state['bg'],extend),(x,y))
     if not layout:
-        out=surface(out,state,[box(rect) for rect in geometry(state['year'])[1]])
-    elif layout in (4,5) or (plan and len(plan)<len(geometry(state['year'])[1])):
+        out=surface(out,state,[box(rect) for rect in geometry(state['year'],state.get('sides',4))[1]])
+    elif layout in (4,5) or (plan and len(plan)<len(geometry(state['year'],state.get('sides',4))[1])):
         mask=Image.new('L',out.size);draw=ImageDraw.Draw(mask)
-        for rect in geometry(state['year'])[1]:
+        for rect in geometry(state['year'],state.get('sides',4))[1]:
             x,y,r,b=box(rect);draw.rectangle((x,y,r-1,b-1),255)
         shade=ImageChops.invert(mask).point(lambda v:int(v*(.47 if layout==4 else .21)))
         out.paste('#08111d',(0,0,width,height),shade)

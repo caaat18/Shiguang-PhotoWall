@@ -131,6 +131,9 @@ class Window(QMainWindow):
         controls=layout(side,margin=12,space=9)
         self.year=spin(1000,9999,2026);self.year.setKeyboardTracking(False)
         row(controls,label('年份','title'),None,self.year)
+        self.sides=spin(2,12,8,' %');self.sides.setKeyboardTracking(False)
+        row(controls,'两侧间距',None,self.sides)
+        self.sides.valueChanged.connect(lambda v:self.setting('sides',v,True))
         self.year.editingFinished.connect(lambda:self.setting('year',str(self.year.value()),True))
         self.tabs=QTabWidget();self.tabs.setDocumentMode(False);controls.addWidget(self.tabs,1)
         def page(title):
@@ -191,6 +194,9 @@ class Window(QMainWindow):
         controls.addStretch()
         controls=page('动画')
         selector('animation',animations,'动画效果')
+        self.shuffleReveal=QCheckBox('随机出场')
+        self.shuffleReveal.clicked.connect(lambda v:self.setting('shuffleReveal',v))
+        controls.addWidget(self.shuffleReveal)
         selector('quality',['720p','1080p','4K'],'视频清晰度')
         self.portrait=QCheckBox('竖屏  9 ∶ 16');self.portrait.clicked.connect(lambda v:self.setting('portrait',v))
         controls.addWidget(self.portrait)
@@ -259,12 +265,14 @@ class Window(QMainWindow):
         s=self.state;n=len(s['paths'])
         self.count.setText(f'{n} 张照片')
         self.undo.setEnabled(bool(self.history));self.redo.setEnabled(bool(self.future))
-        for c,k in [(self.year,'year'),(self.gap,'gap'),(self.stretch,'stretch')]:
+        for c,k in [(self.year,'year'),(self.sides,'sides'),(self.gap,'gap'),(self.stretch,'stretch')]:
             c.blockSignals(True);c.setValue(int(s[k]));c.blockSignals(False)
         self.mode.setCurrentIndex(s['mode']);self.repeat.setChecked(s['repeat']);self.extend.setChecked(s['extend'])
         for k,c in self.selectors.items():c.setCurrentIndex(s[k])
         for c,k in [(self.power,'strength'),(self.duration,'seconds')]:
             c.blockSignals(True);c.setValue(s[k]);c.blockSignals(False)
+        self.shuffleReveal.setVisible(s['animation']==1)
+        self.shuffleReveal.setChecked(s['shuffleReveal'])
         self.coverBtn.setVisible(s['layout']==3)
         self.regions.setVisible(s['layout']==4 or s['mode']==14)
         self.regions.setEnabled(bool(n))
@@ -446,6 +454,7 @@ class Window(QMainWindow):
                 s['extend']=True
                 if file==self.auto and s.get('stretch') in (8,15):s['stretch']=20
             if isinstance(s,dict):
+                if s.setdefault('sides',4) not in range(2,13):raise ValueError('无效间距')
                 for k,v in options.items():s.setdefault(k,copy.deepcopy(v))
             if not isinstance(s,dict) or set(s)!=set(fresh()) or len(s['plans'])!=3 or not (len(s['year'])==4 and s['year'].isdigit()):raise ValueError('无效工程')
             if s["cover"] and not Path(s["cover"]).is_file():s["cover"]=""
