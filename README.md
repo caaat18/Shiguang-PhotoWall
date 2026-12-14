@@ -1,0 +1,57 @@
+# 拾光照片墙 · Shiguang PhotoWall
+
+在 Windows 上把一年的照片拼成年份海报，或导出带音乐的 MP4。图片处理、视频编码、城市估算都在本机完成。默认年份为 2026，可以改为其他四位年份。
+
+## 下载
+
+**[下载 Windows x64 免安装版（ZIP，约 125 MB）](https://github.com/caaat18/Shiguang-PhotoWall/releases/latest/download/Shiguang-PhotoWall-Windows-x64.zip)**　·　[查看所有版本](https://github.com/caaat18/Shiguang-PhotoWall/releases)
+
+解压整个压缩包，双击 `拾光照片墙.exe` 即可运行，无需安装 Python。GitHub 自动生成的 Source code 压缩包仅供开发者使用。
+
+## 使用
+
+运行 Windows 发行包中的 `拾光照片墙.exe`，拖入照片或文件夹，选一套排版。拖动两张照片可交换位置，双击调整画面，右键锁定或替换。详细操作见 [使用说明](使用说明.txt)。
+
+- 支持 JPG、JPEG、PNG 和 WebP，建议导入 60～100 张。默认不裁剪、不重复，比例微调上限为 20%。
+- 提供 15 种排版、数字内外拼图、横向与纵向渐变、数字材质和统一调色。
+- 可选年度统计栏，读取 EXIF、镜头、焦段和 GPS。城市取自附近的离线数据点，缺少信息时显示横线。
+- PNG、JPG 支持批量导出三套方案。视频提供 8 种动画和横竖屏，最高 4K。
+
+工程文件和自动保存记录会引用本地文件路径。迁移工程时请一并保留原图和背景音乐。
+
+## 从源码运行
+
+在 Windows x64 上使用 Python 3.12。以下 PowerShell 命令从仓库根目录执行。首次安装依赖需要联网。
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe main.py
+```
+
+## 测试和打包
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-build.txt
+.\.venv\Scripts\python.exe check_layout.py
+.\.venv\Scripts\python.exe main.py --check
+.\.venv\Scripts\python.exe -m PyInstaller --noconfirm 拾光照片墙.spec
+```
+
+排版测试使用临时生成的四角标记图片，覆盖全部 15 种模式。自检会读取 WebP，生成一张 JPG 和一段短视频，并检查城市数据库。测试素材会自动清理。
+
+单文件程序生成在 `dist/拾光照片墙.exe`。分享时将它与 `使用说明.txt`、`THIRD_PARTY_NOTICES.txt` 放入同一个目录。可执行文件和构建缓存已在 `.gitignore` 中排除。
+
+## 代码结构
+
+| 文件 | 用途 |
+| --- | --- |
+| `main.py` | Windows 界面、编辑、工程和批量导出 |
+| `wall.py` | 年份轮廓、排版、颜色排序、补边和渲染 |
+| `studio.py` | 数字材质、调色、摄影数据和信息栏 |
+| `motion.py` | 动画、音频分析和 MP4 编码 |
+| `cities.json` | 离线城市名称与经纬度 |
+
+## 第三方组件
+
+城市数据由 [GeoNames](https://www.geonames.org/) 提供，使用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 许可。项目通过 geonamescache 提取了城市名称、经纬度和部分中文别名。详见 [第三方声明](THIRD_PARTY_NOTICES.txt)。
