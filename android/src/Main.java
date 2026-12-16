@@ -28,9 +28,9 @@ public class Main extends Activity {
  final Deque<String> past=new ArrayDeque<>(),future=new ArrayDeque<>();
  ProgressDialog progress;
  AtomicFile auto; SharedPreferences prefs;
- static final String[] tabs={"排版","样式","年度","动画"};
+ static final String[] tabs={"排版","样式","年度","动画","文字"};
  static final String[] areas={"自动","上方","数字之间","下方","数字内部"};
- static final String[] effects={"照片汇聚","时间回溯","数字揭晓","镜头拉远","多米诺翻转","色彩点亮","音乐卡点","年份跨越"};
+ static final String[] effects={"照片汇聚","时间回溯","数字揭晓","镜头拉远","多米诺翻转","色彩点亮","音乐卡点","年份跨越","渐显","飞入","翻转","缩放","波浪","旋入"};
  int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
  public void onCreate(Bundle state){
   super.onCreate(state);Wall.assets=getAssets();prefs=getSharedPreferences("prefs",0);light=prefs.getBoolean("light",false);
@@ -102,34 +102,54 @@ public class Main extends Activity {
   setContentView(root);
  }
  void controls(){
-  options.removeAllViews();nav.removeAllViews();bar.removeAllViews();
+  options.removeAllViews();nav.removeAllViews();
+  if(bar.getChildCount()==0){
   for(int j=0;j<3;j++){
    final int k=j;
    TextView planBtn=btn("方案 "+(j+1),wall.choice==j,()->{wall.choice=k;select(-1);stage.reset();refresh(true);});
    if(!wall.photos.isEmpty())try{
-    Bitmap bm=wall.render(j,176,false);BitmapDrawable preview=new BitmapDrawable(getResources(),bm);
-    preview.setBounds(0,0,dp(41),dp(24));planBtn.setText(String.valueOf(j+1));planBtn.setContentDescription("方案 "+(j+1));planBtn.setCompoundDrawables(preview,null,null,null);
+    Bitmap bm=wall.render(j,wall.fitWidth(152),false);BitmapDrawable preview=new BitmapDrawable(getResources(),bm);
+    preview.setBounds(0,0,dp(Math.round(24*Math.min(1.7f,wall.outputRatio()))),dp(Math.round(24*Math.min(1,1.7f/wall.outputRatio()))));planBtn.setText(String.valueOf(j+1));planBtn.setContentDescription("方案 "+(j+1));planBtn.setCompoundDrawables(preview,null,null,null);
     planBtn.setPadding(dp(6),0,dp(3),0);
    }catch(Exception ignored){}
    add(bar,planBtn,0,dp(43),1,3);
   }
   button(bar,"重排",false,()->{remember();wall.generate(true);refresh(true);});
-  for(int j=0;j<4;j++){final int k=j;button(nav,tabs[j],tab==j,()->{tab=k;controls();sc.scrollTo(0,0);});}
+  }
+  for(int j=0;j<tabs.length;j++){final int k=j;button(nav,tabs[j],tab==j,()->{tab=k;controls();sc.scrollTo(0,0);});}
   int a=0,b=0,n=wall.photos.size();for(Photo p:wall.photos){if(p.r>1)a++;if(p.r<1)b++;}
   if(tab==0){
    row(n+" 张   ·   横 "+a+"   竖 "+b+"   方 "+(n-a-b),"管理照片",this::library);
+   row("画布比例",wall.canvas==6?wall.cw+" ∶ "+wall.ch:Board.formats[wall.canvas],this::chooseCanvas);
+   if(wall.layout==0||wall.layout>=6)row("排版",Board.patterns[wall.pattern],()->choose("排版",Board.patterns,wall.pattern,i->change(()->wall.pattern=i,2)));
    row("照片位置",POS[wall.layout],()->choose("照片位置",POS,wall.layout,i->change(()->wall.layout=i,2)));
-   slider("两侧间距",2,12,wall.sides,"%",i->change(()->wall.sides=i,2));
+   if(wall.layout!=7)slider("两侧间距",2,12,wall.sides,"%",i->change(()->wall.sides=i,2));
    row("照片排布",MODES[wall.mode],()->choose("照片排布",MODES,wall.mode,i->change(()->wall.mode=i,i==14?2:1)));
-   if(wall.layout==3||wall.layout==4||wall.mode==14)row("长按照片也可指定","管理分区",this::library);
+   if(wall.layout==3)row("背景主照片","选择主照片",()->new AlertDialog.Builder(this).setItems(new String[]{"从已导入照片选择","从相册选择"},(d,k)->{if(k==0)library(true);else pick(11);}).show());
+   if(wall.layout==4||wall.mode==14)row("长按照片也可指定","管理分区",this::library);
    LinearLayout pair=line(true);options.addView(pair);
    button(pair,(wall.repeat?"✓  ":"")+"允许重复",wall.repeat,()->change(()->wall.repeat=!wall.repeat,2));
    button(pair,(wall.extend?"✓  ":"")+"智能补边",wall.extend,()->change(()->wall.extend=!wall.extend,0));
    slider("拉伸上限",0,20,wall.stretch,"%",i->change(()->wall.stretch=i,0));
    slider("照片间距",0,80,wall.gap," px",i->change(()->wall.gap=i,0));
    colorRow("背景颜色",wall.bg,v->change(()->wall.bg=v,0));
+  }else if(tab==4){
+   int regen=wall.page()?0:2;
+   row("年份",String.valueOf(wall.year),()->input("年份",String.valueOf(wall.year),true,s->{int y=Integer.parseInt(s);if(y<1000||y>9999)throw new IllegalArgumentException();change(()->wall.year=y,regen);}));
+   if(wall.layout==7){row("年份已隐藏","显示年份",()->change(()->wall.layout=6,0));return;}
+   if(wall.layout==6)row("满版拼图","隐藏年份",()->change(()->wall.layout=7,0));
+   row("文字排列",Board.lines[wall.lines],()->choose("文字排列",Board.lines,wall.lines,i->change(()->wall.lines=i,regen)));
+   slider("大小",15,150,wall.size,"%",i->change(()->wall.size=i,regen));
+   slider("水平位置",-100,100,wall.dx,"%",i->change(()->wall.dx=i,regen));
+   slider("垂直位置",-100,100,wall.dy,"%",i->change(()->wall.dy=i,regen));
+   if(wall.layout==0||wall.layout==6){
+    row("数字材质",LOOK[wall.style],()->choose("数字材质",LOOK,wall.style,i->change(()->wall.style=i,0)));
+    if(wall.style==11)colorRow("文字颜色",wall.solid,i->change(()->wall.solid=i,0));
+    slider("描边",0,12,wall.stroke,"‰",i->change(()->wall.stroke=i,0));
+    if(wall.stroke>0)colorRow("描边颜色",wall.ink,i->change(()->wall.ink=i,0));
+   }
   }else if(tab==1){
-   if(wall.layout==0)row("数字材质",LOOK[wall.style],()->choose("数字材质",LOOK,wall.style,i->change(()->wall.style=i,0)));
+
    row("渐变方向",wall.horizontal?"从左到右":"从上到下",()->change(()->wall.horizontal=!wall.horizontal,0));
    LinearLayout pal=line(true);options.addView(pal);
    for(int j=0;j<3;j++){final int k=j;TextView t=btn("",false,()->colorPicker(wall.colors[k],v->change(()->wall.colors[k]=v,0)));t.setBackground(shape(wall.colors[k],10));t.setContentDescription("渐变色 "+(k+1));add(pal,t,0,dp(38),1,3);}
@@ -139,8 +159,8 @@ public class Main extends Activity {
    row("统一色调",TONES[wall.tone],()->choose("统一色调",TONES,wall.tone,i->change(()->wall.tone=i,0)));
    slider("调色强度",0,100,wall.power,"%",i->change(()->wall.power=i,0));
   }else if(tab==2){
-   row("年份",String.valueOf(wall.year),()->input("年份",String.valueOf(wall.year),true,s->{int y=Integer.parseInt(s);if(y<1000||y>9999)throw new IllegalArgumentException();change(()->wall.year=y,2);}));
-   row("年度信息栏",wall.footer?"显示":"隐藏",()->change(()->wall.footer=!wall.footer,0));
+   row("年份",String.valueOf(wall.year),()->input("年份",String.valueOf(wall.year),true,s->{int y=Integer.parseInt(s);if(y<1000||y>9999)throw new IllegalArgumentException();change(()->wall.year=y,wall.page()?0:2);}));
+   row("年度信息栏",wall.footer?"显示":"隐藏",()->change(()->wall.footer=!wall.footer,wall.canvas!=0&&!wall.page()?2:0));
    row("年度标题",wall.caption.isEmpty()?"默认":wall.caption,()->input("年度标题",wall.caption,false,s->change(()->wall.caption=s,0)));
    hint("照片 "+n+" 张    ·    "+wall.period());
    Set<Integer> months=new HashSet<>();for(Photo p:wall.photos)if(p.month>0)months.add(p.month);
@@ -152,7 +172,8 @@ public class Main extends Activity {
    row("动画效果",effects[animation],()->choose("动画效果",effects,animation,i->{animation=i;controls();}));
    if(animation==1)row("出场顺序",wall.shuffleReveal?"随机":"拍摄时间",()->change(()->wall.shuffleReveal=!wall.shuffleReveal,0));
    row("视频规格",videoWidth==3840?"4K":videoWidth==1920?"1080p":"720p",()->choose("清晰度",new String[]{"720p","1080p","4K"},videoWidth==3840?2:videoWidth==1920?1:0,i->{videoWidth=new int[]{1280,1920,3840}[i];controls();}));
-   row("画面方向",portrait?"竖屏 9∶16":"横屏 16∶9",()->{portrait=!portrait;controls();});
+   String[] dirs={"跟随画布","横屏 16∶9","竖屏 9∶16"};int dir=wall.follow?0:portrait?2:1;
+   row("画面方向",dirs[dir],()->choose("画面方向",dirs,dir,i->change(()->{wall.follow=i==0;portrait=i==2;},0)));
    slider("视频时长",3,30,duration," 秒",i->duration=i);
    row("背景音乐",music.isEmpty()?"选择 M4A":"移除音乐",()->{if(music.isEmpty())pick(5);else{music="";controls();}});
    LinearLayout buttons=line(true);options.addView(buttons);button(buttons,"预览",false,this::preview);button(buttons,"导出 MP4",true,this::movie);
@@ -195,7 +216,7 @@ public class Main extends Activity {
   new AlertDialog.Builder(this).setTitle("调整颜色 · RGB").setView(l).setNegativeButton("取消",null).setPositiveButton("应用",(d,i)->fn.set(Color.rgb(rgb[0],rgb[1],rgb[2]))).show();
  }
  void select(int i){
-  selected=i;status.setText(wall.photos.isEmpty()?"建议 60–100 张   ·   支持横竖混排":i<0?"点选两张换位   ·   长按编辑   ·   双指缩放":"再点一张交换   ·   点原图取消");stage.invalidate();
+  selected=i;status.setText(wall.photos.isEmpty()?"点「＋ 照片」从相册导入":i<0?"点选两张换位   ·   长按编辑   ·   双指缩放":"再点一张交换   ·   点原图取消");stage.invalidate();
  }
  class Stage extends View{
   Bitmap image;float zoom=1,tx,ty,base=1,x0,y0;boolean scaled;int start=-1;
@@ -214,7 +235,7 @@ public class Main extends Activity {
   }
   void adjust(float z,float x,float y){z=Math.max(1,Math.min(8,z));float f=z/zoom;tx=tx*f+(1-f)*(x-getWidth()/2f);ty=ty*f+(1-f)*(y-getHeight()/2f);zoom=z;invalidate();}
   void reset(){zoom=1;tx=ty=0;invalidate();}
-  RectF mapped(Cell c){return new RectF(area.left+c.box.left*area.width()/W,area.top+c.box.top*area.width()/W,area.left+c.box.right*area.width()/W,area.top+c.box.bottom*area.width()/W);}
+  RectF mapped(Cell c){return new RectF(area.left+c.box.left*area.width()/W,area.top+c.box.top*area.height()/H*wall.bodyHeight(image.getWidth())/image.getHeight(),area.left+c.box.right*area.width()/W,area.top+c.box.bottom*area.height()/H*wall.bodyHeight(image.getWidth())/image.getHeight());}
   int hit(MotionEvent e){int i=0;for(Cell c:wall.plan()){if(mapped(c).contains(e.getX(),e.getY()))return i;i++;}return -1;}
   public boolean onTouchEvent(MotionEvent e){
    if(busy)return true;
@@ -248,19 +269,20 @@ public class Main extends Activity {
  }
  void edit(int j){
   Cell c=wall.plan().get(j);
-  new AlertDialog.Builder(this).setItems(new String[]{c.lock?"解锁":"锁定位置","调整大小和位置","替换照片","设置分区","设为背景主照片","移除照片"},(d,i)->{
+  new AlertDialog.Builder(this).setItems(new String[]{c.lock?"解锁":"锁定位置","调整大小和位置","替换照片","设置分区","设为背景主照片","移除照片","设为主图"},(d,i)->{
    if(i==0)change(()->c.lock=!c.lock,0);
    if(i==1)adjustCell(c);
    if(i==2){replacement=c.id;pick(2);}
    if(i==3)assign(Collections.singleton(c.id));
    if(i==4)change(()->{wall.cover=wall.photos.get(c.id).uri;wall.layout=3;},2);
+   if(i==6)change(()->{wall.hero=wall.photos.get(c.id).uri;if(wall.layout>0&&wall.layout<6)wall.layout=0;wall.pattern=2;},2);
    if(i==5)remove(Collections.singleton(c.id));
   }).show();
  }
  void adjustCell(Cell c){
   LinearLayout l=line(false);l.setPadding(dp(18),0,dp(18),0);Cell temp=c.copy();
   ImageView preview=new ImageView(this);l.addView(preview,-1,dp(180));
-  Runnable show=()->{try{float f=640/Math.max(c.box.width(),c.box.height());Bitmap b=Bitmap.createBitmap(Math.max(1,(int)(f*c.box.width())),Math.max(1,(int)(f*c.box.height())),Bitmap.Config.ARGB_8888);b.eraseColor(wall.bg);wall.paintPhoto(new Canvas(b),temp,new RectF(0,0,b.getWidth(),b.getHeight()),false);preview.setImageBitmap(b);}catch(Exception ignored){}};
+  Runnable show=()->{try{float hh=c.box.height()*Board.presets[0]/wall.bodyRatio(),f=640/Math.max(c.box.width(),hh);Bitmap b=Bitmap.createBitmap(Math.max(1,(int)(f*c.box.width())),Math.max(1,(int)(f*hh)),Bitmap.Config.ARGB_8888);b.eraseColor(wall.bg);wall.paintPhoto(new Canvas(b),temp,new RectF(0,0,b.getWidth(),b.getHeight()),false);preview.setImageBitmap(b);}catch(Exception ignored){}};
   show.run();
   for(int i=0;i<3;i++){final int j=i;SeekBar sb=new SeekBar(this);sb.setMax(i==0?50:100);sb.setProgress(Math.round(100*(i==0?c.scale-.5f:i==1?c.fx:c.fy)));l.addView(text(new String[]{"缩放","水平","垂直"}[i],13,ink,false));l.addView(sb,-1,dp(36));sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
    public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}
@@ -268,7 +290,8 @@ public class Main extends Activity {
   });}
   new AlertDialog.Builder(this).setView(l).setPositiveButton("应用",(d,i)->change(()->{c.scale=temp.scale;c.fx=temp.fx;c.fy=temp.fy;},0)).setNegativeButton("取消",null).show();
  }
- void library(){
+ void library(){library(false);}
+ void library(boolean coverOnly){
   if(wall.photos.isEmpty()){pick(1);return;}
   Set<Integer> ids=new HashSet<>();GridView grid=new GridView(this);grid.setNumColumns(3);grid.setPadding(10,10,10,10);
   grid.setAdapter(new BaseAdapter(){
@@ -277,6 +300,10 @@ public class Main extends Activity {
     ImageView image=new ImageView(Main.this);image.setLayoutParams(new AbsListView.LayoutParams(-1,dp(90)));image.setScaleType(ImageView.ScaleType.FIT_CENTER);image.setPadding(5,5,5,5);image.setBackgroundColor(ids.contains(i)?0xff43bc92:0xff191b20);image.setImageBitmap(wall.photos.get(i).thumb);return image;
    }
   });
+  if(coverOnly){
+   AlertDialog d=new AlertDialog.Builder(this).setTitle("选择主照片").setView(grid).setNegativeButton("取消",null).create();
+   grid.setOnItemClickListener((g,v,i,id)->{d.dismiss();change(()->{wall.cover=wall.photos.get(i).uri;wall.background=null;},0);});d.show();return;
+  }
   grid.setOnItemClickListener((g,v,i,id)->{if(!ids.add(i))ids.remove(i);v.setBackgroundColor(ids.contains(i)?0xff43bc92:0xff191b20);});
   new AlertDialog.Builder(this).setTitle("选择照片").setView(grid).setNegativeButton("取消",null).setNeutralButton("分区",(d,i)->assign(ids)).setPositiveButton("移除",(d,i)->remove(ids)).show();
  }
@@ -303,8 +330,8 @@ public class Main extends Activity {
  }
  void refresh(boolean save){
   try{
-   select(-1);stage.image=wall.render(wall.choice,Math.max(960,Math.min(1800,getResources().getDisplayMetrics().widthPixels*2)),false);
-   stage.invalidate();controls();
+   select(-1);stage.image=wall.render(wall.choice,wall.fitWidth(Math.max(960,Math.min(1600,getResources().getDisplayMetrics().widthPixels*2))),false);
+   stage.invalidate();bar.removeAllViews();controls();
    if(save){byte[] data=wall.save().toString().getBytes("UTF-8");FileOutputStream out=auto.startWrite();try{out.write(data);auto.finishWrite(out);}catch(Exception e){auto.failWrite(out);throw e;}}
   }catch(Exception e){toast("更新失败 "+e.getMessage());}
  }
@@ -326,7 +353,28 @@ public class Main extends Activity {
  JSONObject readJson(InputStream in)throws Exception{
   ByteArrayOutputStream buf=new ByteArrayOutputStream();byte[] tmp=new byte[8192];int n;while((n=in.read(tmp))!=-1){buf.write(tmp,0,n);if(buf.size()>5000000)throw new IOException("工程过大");}return new JSONObject(buf.toString("UTF-8"));
  }
+ void chooseCanvas(){
+  choose("画布比例",Board.formats,wall.canvas,i->{
+   if(i!=6){change(()->wall.canvas=i,2);return;}
+   input("宽 : 高（1:4 至 4:1）",wall.cw+":"+wall.ch,false,s->{
+    String[] parts=s.split("[：:xX×/]");
+    if(parts.length!=2)throw new IllegalArgumentException();
+    int a=Integer.parseInt(parts[0].trim()),b=Integer.parseInt(parts[1].trim());
+    if(a<1||b<1||a>10000||b>10000||a>4*b||b>4*a)throw new IllegalArgumentException();
+    change(()->{wall.cw=a;wall.ch=b;wall.canvas=6;},2);
+   });
+  });
+ }
  void pick(int code){
+  if(code==1||code==2||code==11){
+   int remaining=code!=1?1:300-wall.photos.size();
+   if(remaining<=0){toast("最多 300 张照片");return;}
+   Intent picker=new Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*").addFlags(65);
+   if(remaining>1)picker.putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX,Build.VERSION.SDK_INT>=33?Math.min(remaining,MediaStore.getPickImagesMaxLimit()):Math.min(remaining,100));
+   try{startActivityForResult(picker,code);return;}catch(ActivityNotFoundException ignored){}
+   Intent gallery=new Intent(Intent.ACTION_PICK,MediaStore.Images.Media.EXTERNAL_CONTENT_URI).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,remaining>1).addFlags(1);
+   try{startActivityForResult(gallery,code);return;}catch(ActivityNotFoundException ignored){}
+  }
   Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(code==4?"*/*":code==5?"audio/*":"image/*").addFlags(65);
   if(code==1)i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);startActivityForResult(i,code);
  }
@@ -346,6 +394,10 @@ public class Main extends Activity {
  public void onActivityResult(int code,int result,Intent intent){
   super.onActivityResult(code,result,intent);if(result!=RESULT_OK||intent==null)return;
   Uri uri=intent.getData();ClipData clip=intent.getClipData();
+  if(code==11&&uri!=null){
+   persist(uri);Photo[] selectedCover=new Photo[1];
+   run("读取主照片",()->selectedCover[0]=wall.read(uri.toString()),()->change(()->{wall.background=selectedCover[0];wall.cover=uri.toString();},0));return;
+  }
   if(code==7){run("保存工程",()->{try(OutputStream out=getContentResolver().openOutputStream(uri,"wt")){out.write(wall.save().toString().getBytes("UTF-8"));}},()->toast("工程已保存"));return;}
   if(code==4){remember();run("打开工程",()->{try(InputStream in=getContentResolver().openInputStream(uri)){wall=Wall.load(getContentResolver(),readJson(in),new HashMap<>());}},()->refresh(true));return;}
   if(code==5){persist(uri);music=uri.toString();controls();return;}
@@ -367,14 +419,17 @@ public class Main extends Activity {
     if(input.size()%5==0)report("正在读取  "+input.size()+" / "+uris.size());
    }
    added[0]=input.size();if(input.isEmpty())return;
-   if(code==2&&replacement>=0&&replacement<wall.photos.size()){wall.photos.set(replacement,input.get(0));}
+   if(code==2&&replacement>=0&&replacement<wall.photos.size()){String old=wall.photos.get(replacement).uri;
+    if(wall.hero.equals(old))wall.hero=input.get(0).uri;
+    if(wall.cover.equals(old))wall.cover=input.get(0).uri;
+    wall.photos.set(replacement,input.get(0));}
    else{wall.photos.addAll(input);wall.generate(false);}
   },()->{refresh(true);if(added[0]<uris.size()||added[0]==0)toast("已导入 "+added[0]+" 张，跳过重复或不可读的文件，最多 300 张");});
  }
  void exportDialog(){
   if(wall.photos.isEmpty()){toast("请先导入照片");return;}
   LinearLayout l=line(false);l.setPadding(dp(20),0,dp(20),dp(8));Spinner size=new Spinner(this);
-  int[] widths={1920,3840,W,7680,0};String[] labels={"高清 · 1920","4K · 3840","原始 · 6938","8K · 7680","自定义宽度"};
+  int[] widths={1920,3840,W,7680,0};String[] labels={"高清 · 1920","4K · 3840","原始 · 6938","8K · 7680","自定义长边"};
   size.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,labels));int idx=4;for(int j=0;j<4;j++)if(widths[j]==width)idx=j;size.setSelection(idx);l.addView(size,-1,dp(52));
   EditText custom=new EditText(this);custom.setInputType(InputType.TYPE_CLASS_NUMBER);custom.setText(""+width);l.addView(custom);
   size.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onNothingSelected(AdapterView<?> a){}public void onItemSelected(AdapterView<?> a,View v,int i,long id){custom.setVisibility(i==4?0:8);}});
@@ -386,7 +441,7 @@ public class Main extends Activity {
   CheckBox all=new CheckBox(this);all.setText("批量导出三套方案");all.setChecked(batch);l.addView(all);
   new AlertDialog.Builder(this).setTitle("导出图片").setView(l).setNegativeButton("取消",null).setPositiveButton("保存",(d,i)->{
    int n=widths[size.getSelectedItemPosition()];if(n==0)try{n=Integer.parseInt(custom.getText().toString());}catch(Exception ignored){}
-   if(n<640||n>8192){toast("宽度范围 640–8192");return;}
+   if(n<640||n>8192){toast("长边范围 640–8192");return;}
    width=n;quality=q.getProgress()+1;png=format.isChecked();batch=all.isChecked();
    if(Build.VERSION.SDK_INT>=29)exportImages(null);
    else if(batch)startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),10);
@@ -406,7 +461,7 @@ public class Main extends Activity {
    String mime=png?"image/png":"image/jpeg";long time=System.currentTimeMillis();
    for(int i=0;i<(batch?3:1);i++){
     int k=batch?i:wall.choice;report("导出方案 "+(k+1));
-    Bitmap image=wall.render(k,width,true);
+    Bitmap image=wall.render(k,wall.fitWidth(width),true);
     String name="拾光_"+wall.year+"_"+time+"_"+(k+1)+(png?".png":".jpg");
     Uri target=dest==null?media(name,mime,false):batch?DocumentsContract.createDocument(getContentResolver(),DocumentsContract.buildDocumentUriUsingTree(dest,DocumentsContract.getTreeDocumentId(dest)),mime,name):dest;
     boolean ok=false;
@@ -415,10 +470,14 @@ public class Main extends Activity {
    }
   },()->toast(dest==null?"已保存至相册 · 拾光照片墙":"图片已保存"));
  }
+ int[] videoSize(int edge){
+  float a=wall.follow?wall.outputRatio():portrait?9f/16:16f/9;
+  return new int[]{2*Math.round(edge*Math.min(1,a)/2),2*Math.round(edge/Math.max(1,a)/2)};
+ }
  void preview(){
   if(wall.photos.isEmpty()){toast("请先导入照片");return;}
   try{
-   Movie scene=new Movie(wall,animation,portrait?360:640,portrait?640:360,false,music,duration);
+   int[] dims=videoSize(640);Movie scene=new Movie(wall,animation,dims[0],dims[1],false,music,duration);
    ImageView v=new ImageView(this);v.setAdjustViewBounds(true);
    Dialog d=new AlertDialog.Builder(this).setTitle(effects[animation]).setView(v).setPositiveButton("关闭",null).create();d.show();
    long start=SystemClock.uptimeMillis();
@@ -431,7 +490,7 @@ public class Main extends Activity {
   if(Build.VERSION.SDK_INT>=29)exportMovie(null);else output("video/mp4","拾光_"+wall.year+".mp4",9);
  }
  void exportMovie(Uri dest){
-  final int w=portrait?videoWidth*9/16:videoWidth,h=portrait?videoWidth:videoWidth*9/16;
+  int[] dims=videoSize(videoWidth);final int w=dims[0],h=dims[1];
   getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
   run("准备视频",()->{
    File temp=File.createTempFile("sgm",".mp4",getCacheDir());

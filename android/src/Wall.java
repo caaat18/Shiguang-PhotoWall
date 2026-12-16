@@ -11,14 +11,30 @@ import org.json.*;
 class Wall {
  static final int W=6938,H=3800,Y=1117,B=2682;
  static final String[] MODES={"均衡分散","冷色 → 暖色","暖色 → 冷色","明亮 → 暗沉","暗沉 → 明亮","随机排列","拍摄时间","四季流转","十二个月","昼夜交替","彩虹渐变","中心扩散","对角线渐变","黄金比例","自定义分区"};
- static final String[] POS={"数字外拼图","数字内 · 纯色底","数字内 · 渐变底","数字内 · 主照片","内外双拼图","内彩外黑白"};
- static final String[] LOOK={"原始渐变","磨砂玻璃","液态玻璃","金属银","香槟金","玫瑰金","霓虹灯","立体浮雕","胶片颗粒","透明镂空","极光"};
+ static final String[] POS={"数字外拼图","数字内 · 纯色底","数字内 · 渐变底","数字内 · 主照片","内外双拼图","内彩外黑白","满版拼图 · 叠加年份","满版拼图 · 无文字"};
+ static final String[] LOOK={"原始渐变","磨砂玻璃","液态玻璃","金属银","香槟金","玫瑰金","霓虹灯","立体浮雕","胶片颗粒","透明镂空","极光","纯色"};
  static final String[] TONES={"原图","电影感","日系清新","复古胶片","黑金夜景","低饱和","冷调蓝灰"};
  static final int[] DEFAULT={0xfffb7099,0xffffaa7e,0xfffedc46};
  final ContentResolver cr;
  ArrayList<Photo> photos=new ArrayList<>();
  ArrayList<ArrayList<Cell>> plans=new ArrayList<>();
- boolean shuffleReveal=true;
+ boolean shuffleReveal=true,follow=true;
+ int canvas=7,cw=3,ch=2,lines,pattern,size=100,dx,dy,stroke,solid=0xff94efcf,ink=Color.WHITE;
+ float adaptive=Board.presets[0];
+ String hero="";
+ Photo background;
+ Photo coverPhoto(){
+  for(Photo p:photos)if(p.uri.equals(cover))return p;
+  if(background!=null&&background.uri.equals(cover))return background;
+  return photos.get(0);
+ }
+ float aspect(){return canvas==7?adaptive:canvas==6?cw/(float)ch:Board.presets[canvas];}
+ float bodyRatio(){return footer&&canvas!=0?1/(1/aspect()-.069f):aspect();}
+ float outputRatio(){return footer&&canvas==0?1/(1/aspect()+.069f):aspect();}
+ int bodyHeight(int w){return Math.round(w/aspect())-(footer&&canvas!=0?Math.round(w*.069f):0);}
+ int fitWidth(int edge){return Math.max(1,Math.round(edge*Math.min(1,outputRatio())));}
+ boolean page(){return layout==6||layout==7;}
+ boolean overlay(){return layout==6;}
  int sides=8,year=2026,layout,mode,style,tone,power=55,stretch=20,gap,bg=Color.WHITE,choice,seed=23;
  int[] colors=DEFAULT.clone();
  boolean horizontal,repeat,extend=true,footer;
@@ -104,7 +120,7 @@ class Wall {
  }
  static class Zone extends RectF{
   boolean inner;int count;
-  Zone(int l,int t,int r,int b,boolean in){super(l,t,r,b);inner=in;}
+  Zone(float l,float t,float r,float b,boolean in){super(l,t,r,b);inner=in;}
   int group(){return inner?4:bottom<=Y?1:top>=B?3:2;}
  }
  int margin(){return sides==4?274:Math.round(W*sides/100f);}
@@ -138,7 +154,7 @@ class Wall {
     if(l)z.add(new Zone(x,t,a,u,true));if(right)z.add(new Zone(b,t,r,u,true));
     z.add(new Zone(l?a:x,t,right?b:r,u,false));
    }
-  }z.add(new Zone(prev,Y,W,B,false));return z;
+  }z.add(new Zone(prev,Y,W,B,false));return Board.transform(this,z,xs,ends);
  }
  ArrayList<Cell> plan(){return plans.get(choice);}
  double key(Photo p){
@@ -150,6 +166,7 @@ class Wall {
  }
  void generate(boolean keep){
   ArrayList<Cell> prior=plans.isEmpty()?new ArrayList<>():plan();
+  if(canvas==7)adaptive=Board.adaptive(this);
   plans.clear();seed++;
   for(int k=0;k<3;k++)plans.add(make(new Random(seed*113L+k*751L),keep?prior:new ArrayList<>()));
  }
@@ -160,11 +177,18 @@ class Wall {
   ArrayList<Integer> pool=new ArrayList<>();for(int i=0;i<n;i++)pool.add(i);
   while(pool.size()<count){ArrayList<Integer> next=new ArrayList<>();for(int i=0;i<n;i++)next.add(i);Collections.shuffle(next,rand);pool.addAll(next.subList(0,Math.min(n,count-pool.size())));}
   boolean frozen=prior.size()==count&&prior.stream().anyMatch(c->c.lock);
+  if(!frozen&&page())return Board.mosaic(this,pool,rand);
+  double factor=Board.presets[0]/bodyRatio();
   boolean custom=mode==14||layout==4;
   if(frozen){for(Cell c:prior){Cell d=c.copy();if(d.lock)pool.remove((Integer)d.id);else{d.scale=1;d.fx=d.fy=.5f;d.id=-1;}cells.add(d);}}
   else{
    double aspect=0;for(Photo p:photos)aspect+=Math.log(p.r);aspect=Math.exp(aspect/n);
    int[] need=new int[5];if(custom)for(int i:pool)need[photos.get(i).group]++;
+   if(layout==0&&pattern==2&&count>=3){
+    Zone strip=Collections.max(zones,Comparator.comparingDouble(z->z.width()*z.height()));
+    float split=strip.left+strip.width()*.56f;
+    zones.add(new Zone(split,strip.top,strip.right,strip.bottom,false));strip.right=split;
+   }
    double[] weights=new double[zones.size()];
    for(int j=0;j<zones.size();j++){Zone z=zones.get(j);weights[j]=z.width()*z.height()*(z.width()==W?1:z.width()<360?2.3:1.46)*(.94+rand.nextDouble()*.12);}
    for(int i=0;i<count;i++){
@@ -173,14 +197,15 @@ class Wall {
     for(int j=0;j<zones.size();j++){
      Zone z=zones.get(j);if(wanted!=0&&z.group()!=wanted)continue;
      double score=weights[j]/(z.count+.48);
-     if(z.count==0&&(count>=zones.size()+6||z.width()==W))score+=1e9;
+     if(z.count==0&&(count>=zones.size()||z.width()==W))score+=1e9;
+     if(layout==0&&pattern==2&&z.width()==W*.56f)score=z.count==0?2e9:0;
      if(mode==13&&z.width()==2650&&z.count>0)score=0;
      if(score>best){best=score;target=z;}
     }target.count++;if(wanted!=0)need[wanted]--;
    }
    for(Zone z:zones){
     int k=z.count;if(k==0)continue;
-    int rows=Math.max(1,Math.min(k,(int)Math.round(Math.sqrt(k*aspect*z.height()/z.width())+.18*(rand.nextDouble()-.5))));
+    int rows=Math.max(1,Math.min(k,(int)Math.round(Math.sqrt(k*aspect*factor*z.height()/z.width())+.18*(rand.nextDouble()-.5))));
     for(int j=0;j<rows;j++){
      int cols=(j+1)*k/rows-j*k/rows;
      for(int i=0;i<cols;i++)cells.add(new Cell(new RectF(z.left+z.width()*i/cols,z.top+z.height()*j/rows,z.left+z.width()*(i+1)/cols,z.top+z.height()*(j+1)/rows),-1,z.inner));
@@ -194,7 +219,7 @@ class Wall {
     int id=it.next(),g=photos.get(id).group;if(g==0)continue;
     Cell target=null;double best=1e6;
     for(Cell c:order)if((c.inside?4:c.box.bottom<=Y?1:c.box.top>=B?3:2)==g){
-     double diff=Math.abs(Math.log(photos.get(id).r*c.box.height()/c.box.width()))+rand.nextDouble()*.1;
+     double diff=Math.abs(Math.log(photos.get(id).r*factor*c.box.height()/c.box.width()))+rand.nextDouble()*.1;
      if(diff<best){target=c;best=diff;}
     }
     if(target!=null){target.id=id;order.remove(target);it.remove();}
@@ -210,13 +235,17 @@ class Wall {
    ArrayList<Cell> near=new ArrayList<>();
    if(mode==0||repeat)for(Cell a:placed)if(Math.abs(c.box.centerX()-a.box.centerX())<920&&Math.abs(c.box.centerY()-a.box.centerY())<720)near.add(a);
    for(int i=0;i<lim;i++){
-    Photo p=photos.get(pool.get(i));double cost=Math.abs(Math.log(p.r*c.box.height()/c.box.width()))+rand.nextDouble()*(mode==5?.7:.18)+(sorted?4.*i/count:0);
+    Photo p=photos.get(pool.get(i));double cost=Math.abs(Math.log(p.r*factor*c.box.height()/c.box.width()))+rand.nextDouble()*(mode==5?.7:.18)+(sorted?4.*i/count:0);
     for(Cell a:near){Photo other=photos.get(a.id);if(other==p)cost+=8;if(mode==0)cost+=.3*Math.exp(-(Math.abs(other.heat-p.heat)+Math.abs(other.light-p.light))/45);}
     if(cost<best){best=cost;pick=i;}
    }
    c.id=pool.remove(pick);placed.add(c);
   }
-  if(!frozen)for(Zone z:zones){
+  if(!frozen&&layout==0&&pattern==2){
+   Cell big=Collections.max(cells,Comparator.comparingDouble(c->c.box.width()*c.box.height()));
+   for(Cell c:cells)if(photos.get(c.id).uri.equals(hero)){int tmp=c.id;c.id=big.id;big.id=tmp;break;}
+  }
+  if(!frozen&&!(layout==0&&pattern==1))for(Zone z:zones){
    ArrayList<ArrayList<Cell>> rows=new ArrayList<>();
    for(Cell c:cells)if(z.contains(c.box.centerX(),c.box.centerY())){
     if(rows.isEmpty()||rows.get(rows.size()-1).get(0).box.top!=c.box.top)rows.add(new ArrayList<>());
@@ -278,15 +307,16 @@ class Wall {
   for(Zone z:zones())if(z.inner){Path bit=new Path();bit.addRect(z.left*w/W,z.top*h/H,z.right*w/W,z.bottom*h/H,Path.Direction.CW);path.op(bit,Path.Op.UNION);}
   return path;
  }
- Bitmap render(int index,int w,boolean full)throws Exception{
-  int h=Math.round(w*(float)H/W),height=h+(footer?Math.round(w*.069f):0);
+ Bitmap render(int index,int w,boolean full)throws Exception{return render(index,w,full,false);}
+ Bitmap render(int index,int w,boolean full,boolean hide)throws Exception{
+  int h=bodyHeight(w),height=h+(footer?Math.round(w*.069f):0);
   Bitmap out=Bitmap.createBitmap(w,height,Bitmap.Config.ARGB_8888);Canvas cv=new Canvas(out);
   Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
   List<Cell> cells=plans.get(index);boolean empty=cells.isEmpty();
   cv.drawColor(empty?0xff292f39:bg);
   if(!empty&&layout==2){p.setShader(grad(w,h,true,colors));cv.drawRect(0,0,w,h,p);p.setShader(null);}
   if(!empty&&layout==3){
-   Photo ph=photos.get(0);for(Photo a:photos)if(a.uri.equals(cover))ph=a;
+   Photo ph=coverPhoto();
    Bitmap im=full?decode(ph,w,false):ph.thumb;
    float s=Math.max((float)w/im.getWidth(),(float)h/im.getHeight()),dx=(w-s*im.getWidth())/2,dy=(h-s*im.getHeight())/2;
    cv.drawBitmap(im,null,new RectF(dx,dy,w-dx,h-dy),p);cv.drawColor(0x88000000);if(full)im.recycle();
@@ -295,33 +325,11 @@ class Wall {
    p.setShader(grad(w,h,true,palette(1)));cv.drawRect(0,0,w,h,p);p.setShader(null);cv.drawColor(0x77000000);
   }
   Path path=digits(w,h);
-  if(!empty&&layout!=0){
+  if(!empty&&layout!=0&&layout<6){
    p.setShader(grad(w,h,false,palette(0)));cv.drawPath(path,p);p.setShader(null);
   }
   for(Cell c:cells)paintPhoto(cv,c,rect(c,w,h),full);
-  if(layout==0||empty){
-   int[] cols=colors;
-   if(style>=3&&style<=5){
-    int[] pair={0xff465269,0xff986328,0xff995951};int[] high={0xffdae4ef,0xfff8cf77,0xffffb7a5};
-    int d=pair[style-3],l=high[style-3];cols=new int[]{d,l,Color.WHITE,l,d,l,Color.WHITE,l};
-   }
-   if(style==10){cols=new int[]{colors[0],colors[1],colors[2],colors[1],colors[0]};}
-   p.setShader(grad(w,h,false,cols));
-   if(style==6||style==7)p.setShadowLayer(w/110f,style==7?w/200f:0,style==7?w/150f:0,style==7?0xff000000:colors[1]);
-   if(style==1||style==2||style==9){
-    cv.save();cv.clipPath(path);
-    Bitmap tiny=Bitmap.createScaledBitmap(out,32,18,true);cv.drawBitmap(tiny,null,new RectF(0,0,w,height),new Paint(2));tiny.recycle();cv.restore();
-    p.setAlpha(style==1?176:style==2?126:55);
-   }
-   cv.drawPath(path,p);p.setShader(null);p.clearShadowLayer();p.setAlpha(255);
-   if(style==8){Random rnd=new Random(26);cv.save();cv.clipPath(path);p.setStrokeWidth(Math.max(1,w/1400f));for(int j=0;j<62000;j++){p.setColor(j%2==0?0x44ffffff:0x44000000);cv.drawPoint(rnd.nextFloat()*w,h*(.29f+rnd.nextFloat()*.42f),p);}cv.restore();}
-   if(style==2){cv.save();cv.clipPath(path);p.setShader(new LinearGradient(0,h*.3f,w*.14f,h*.68f,new int[]{0x88ffffff,0x00777777,0x77ffffff,0x201b3954},null,Shader.TileMode.MIRROR));cv.drawPath(path,p);p.setShader(null);cv.restore();}
-   if(style==6){p.setColor(0xdd0a0f21);cv.drawPath(path,p);}
-   if(style==1||style==2||style==6||style==7||style==9){p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(w/(style==6?350f:660f));p.setColor(0xdbffffff);cv.drawPath(path,p);}
-  }else{
-   if(layout>=4){cv.save();cv.clipOutPath(path);cv.drawColor(layout==4?0x79061020:0x30000910);cv.restore();}
-   p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(Math.max(1,w/550f));p.setColor(0xcbffffff);cv.drawPath(path,p);
-  }
+  if(!hide&&layout!=7)drawYear(out,path,w,h,empty);
   if(footer){
    p.setStyle(Paint.Style.FILL);p.setColor(0xff161b24);cv.drawRect(0,h,w,height,p);
    p.setColor(Color.WHITE);p.setTextSize(w*.021f);p.setFakeBoldText(true);
@@ -333,6 +341,36 @@ class Wall {
   }
   return out;
  }
+ void drawYear(Bitmap out,Path path,int w,int h,boolean empty){
+  Canvas cv=new Canvas(out);int height=out.getHeight();Paint p=new Paint(3);
+  if(layout==0||layout==6||empty){
+   if(stroke>0){
+    p.setColor(ink);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2*Math.max(1,w*stroke/1000f));
+    cv.drawPath(path,p);p.setStyle(Paint.Style.FILL);
+   }
+   int[] cols=colors;
+   if(style>=3&&style<=5){
+    int[] pair={0xff465269,0xff986328,0xff995951};int[] high={0xffdae4ef,0xfff8cf77,0xffffb7a5};
+    int d=pair[style-3],l=high[style-3];cols=new int[]{d,l,Color.WHITE,l,d,l,Color.WHITE,l};
+   }
+   if(style==10){cols=new int[]{colors[0],colors[1],colors[2],colors[1],colors[0]};}
+   if(style==11)p.setColor(solid);else p.setShader(grad(w,h,false,cols));
+   if(style==6||style==7)p.setShadowLayer(w/110f,style==7?w/200f:0,style==7?w/150f:0,style==7?0xff000000:colors[1]);
+   if(style==1||style==2||style==9){
+    cv.save();cv.clipPath(path);
+    Bitmap tiny=Bitmap.createScaledBitmap(out,32,18,true);cv.drawBitmap(tiny,null,new RectF(0,0,w,height),new Paint(2));tiny.recycle();cv.restore();
+    p.setAlpha(style==1?176:style==2?126:55);
+   }
+   cv.drawPath(path,p);p.setShader(null);p.clearShadowLayer();p.setAlpha(255);
+   if(style==8){Random rnd=new Random(26);cv.save();cv.clipPath(path);p.setStrokeWidth(Math.max(1,w/1400f));for(int j=0;j<62000;j++){p.setColor(j%2==0?0x44ffffff:0x44000000);cv.drawPoint(rnd.nextFloat()*w,h*(.29f+rnd.nextFloat()*.42f),p);}cv.restore();}
+   if(style==2){cv.save();cv.clipPath(path);p.setShader(new LinearGradient(0,h*.3f,w*.14f,h*.68f,new int[]{0x88ffffff,0x00777777,0x77ffffff,0x201b3954},null,Shader.TileMode.MIRROR));cv.drawPath(path,p);p.setShader(null);cv.restore();}
+   if(style==6){p.setColor(0xdd0a0f21);cv.drawPath(path,p);}
+   if(style==1||style==2||style==6||style==7||style==9){p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(w/(style==6?350f:660f));p.setColor(0xdbffffff);cv.drawPath(path,p);}
+  }else if(layout!=7){
+   if(layout>=4){cv.save();cv.clipOutPath(path);cv.drawColor(layout==4?0x79061020:0x30000910);cv.restore();}
+   p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(Math.max(1,w/550f));p.setColor(0xcbffffff);cv.drawPath(path,p);
+  }
+ }
  String period(){
   long start=Long.MAX_VALUE,end=0;for(Photo p:photos)if(p.date>0){start=Math.min(start,p.date);end=Math.max(end,p.date);}
   SimpleDateFormat f=new SimpleDateFormat("yyyy.MM.dd",Locale.US);
@@ -340,6 +378,8 @@ class Wall {
  }
  JSONObject save()throws Exception{
   JSONObject o=new JSONObject();o.put("settings",new JSONArray(new int[]{year,layout,mode,style,tone,power,stretch,gap,bg,choice,seed}));
+  o.put("embedded",true);o.put("board",new JSONArray(new int[]{canvas,cw,ch,pattern,lines,size,dx,dy,stroke,ink,solid}));
+  o.put("hero",hero);o.put("follow",follow);o.put("adaptive",adaptive);
   o.put("sides",sides);o.put("shuffleReveal",shuffleReveal);
   o.put("colors",new JSONArray(colors));o.put("caption",caption);o.put("cover",cover);o.put("horizontal",horizontal);o.put("footer",footer);o.put("repeat",repeat);o.put("extend",extend);
   JSONArray ps=new JSONArray(),all=new JSONArray();
@@ -349,6 +389,14 @@ class Wall {
  }
  static Wall load(ContentResolver cr,JSONObject o,Map<String,Photo> cache)throws Exception{
   Wall w=new Wall(cr);JSONArray a=o.getJSONArray("settings");
+  JSONArray b=o.optJSONArray("board");
+  if(b==null){w.canvas=0;w.follow=false;}
+  else{
+   w.canvas=b.getInt(0);w.cw=b.getInt(1);w.ch=b.getInt(2);w.pattern=b.getInt(3);w.lines=b.getInt(4);
+   w.size=b.getInt(5);w.dx=b.getInt(6);w.dy=b.getInt(7);w.stroke=b.getInt(8);w.ink=b.getInt(9);w.solid=b.getInt(10);
+   w.hero=o.optString("hero");w.follow=o.optBoolean("follow",true);w.adaptive=(float)o.getDouble("adaptive");
+   if(w.canvas<0||w.canvas>7||w.cw<1||w.ch<1||!(w.aspect()>=.25&&w.aspect()<=4)||w.pattern<0||w.pattern>2||w.lines<0||w.lines>2||w.size<15||w.size>150||w.dx< -100||w.dx>100||w.dy< -100||w.dy>100||w.stroke<0||w.stroke>12)throw new IOException("无效画布");
+  }
   w.sides=o.optInt("sides",4);w.shuffleReveal=o.optBoolean("shuffleReveal",true);
   if(w.sides<2||w.sides>12)throw new IOException("无效间距");
   w.year=a.getInt(0);w.layout=a.getInt(1);w.mode=a.getInt(2);w.style=a.getInt(3);w.tone=a.getInt(4);w.power=a.getInt(5);w.stretch=a.getInt(6);w.gap=a.getInt(7);w.bg=a.getInt(8);w.choice=a.getInt(9);w.seed=a.getInt(10);
@@ -368,6 +416,25 @@ class Wall {
     if(c.id<0||c.id>=w.photos.size()||c.box.isEmpty()||c.box.left<0||c.box.top<0||c.box.right>W+1||c.box.bottom>H+1)throw new IOException("无效排版");
     c.lock=d.getBoolean(6);c.scale=(float)d.getDouble(7);c.fx=(float)d.getDouble(8);c.fy=(float)d.getDouble(9);if(c.scale<.5f||c.scale>1||c.fx<0||c.fx>1||c.fy<0||c.fy>1)throw new IOException("无效位置");cs.add(c);
    }w.plans.add(cs);
+  }
+  if(w.layout==3&&!w.cover.isEmpty()&&w.photos.stream().noneMatch(p->p.uri.equals(w.cover))&&w.cover.startsWith("content://")){
+   try{w.background=cache.get(w.cover);if(w.background==null)w.background=w.read(w.cover);}catch(Exception unavailable){w.cover="";}
+  }
+  // Rebuild only old layouts whose photo boxes cross a glyph. Keep edits and locks.
+  if(!o.has("embedded")&&w.layout==0){
+   for(int j=0;j<w.plans.size();j++){
+    ArrayList<Cell> old=w.plans.get(j);
+    boolean crosses=false;
+    for(Zone z:w.zones())if(z.inner)for(Cell c:old){
+     RectF overlap=new RectF(c.box);
+     if(overlap.intersect(z)&&overlap.width()>.05f&&overlap.height()>.05f)crosses=true;
+    }
+    if(crosses){
+     ArrayList<Cell> fresh=w.make(new Random(w.seed*113L+j*751L),new ArrayList<>());
+     if(fresh.size()==old.size())for(int i=0;i<old.size();i++)old.get(i).box=fresh.get(i).box;
+     else w.plans.set(j,fresh);
+    }
+   }
   }
   // Legacy sevens had photos across the stem. Re-tile once on import.
   if(!o.has("sides")&&String.valueOf(w.year).contains("7"))w.generate(false);

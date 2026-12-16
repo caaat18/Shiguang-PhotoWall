@@ -1,4 +1,5 @@
 from studio import *
+import board
 from PIL import Image, ImageOps, ImageDraw
 import os, math, random, colorsys, statistics, datetime
 from functools import lru_cache
@@ -69,9 +70,9 @@ def read(path,size):
             return base
         return im.convert('RGB')
 
-@lru_cache(maxsize=320)
+@lru_cache(maxsize=128)
 def thumb(p,mtime):
-    return read(p,480)
+    return read(p,400)
 
 def info(p):
     m=os.stat(p).st_mtime_ns
@@ -108,9 +109,17 @@ def palettes(meta):
         [tint(main,l,k) for l,k in [(.36,-.07),(.56,0),(.79,.07)]],
         [tint(c,l,.5) for c,l in zip(centers[::-1],[.73,.61,.46])]]
 
+def shape(state):
+    return board.typography(state,geometry,digit_starts(state.get('sides',4)),widths)
+
+def full_page(s,n):
+    k=s.get('layout',0)
+    return k in (6,7) or (k==0 and (s.get('pattern') or (not s.get('repeat') and n<max(32,len(shape(s)[0])+6))))
+
 def zones_for(state):
-    outer,inner=geometry(state['year'],state.get('sides',4))
+    outer,inner=shape(state)
     k=state.get('layout',0)
+    if k in (6,7):return [(0,0,W,H)]
     if k in (1,2,3):return inner
     if k in (4,5):return outer+inner
     if state['mode']==13:
@@ -123,12 +132,13 @@ def zones_for(state):
         return out
     return outer
 
-def region(rect,year,sides=4):
+def region(rect,state):
     x,y,r,b=rect
     cx=(x+r)/2;cy=(y+b)/2
-    if cy<Y:return 1
-    if cy>B:return 3
-    return 4 if any(l<=cx<u and t<=cy<v for l,t,u,v in geometry(year,sides)[1]) else 2
+    bars=shape(state)[1]
+    if cy<min(z[1] for z in bars):return 1
+    if cy>max(z[3] for z in bars):return 3
+    return 4 if any(l<=cx<u and t<=cy<v for l,t,u,v in bars) else 2
 
 def grid(year,n,aspect,seed,zones):
     rng=random.Random(seed)
@@ -137,12 +147,6 @@ def grid(year,n,aspect,seed,zones):
     if n<len(zones):
         counts=[0]*len(zones)
         for i in sorted(range(len(zones)),key=lambda i:-sizes[i])[:n]:counts[i]=1
-    if n<len(zones)+6 and sum(r-x==W for x,y,r,b in zones)==2 and n<len(geometry(year)[0])+6:
-        # Reserve the two wide strips first, then the largest openings.
-        counts=[0]*len(zones)
-        strips=[i for i,z in enumerate(zones) if z[2]-z[0]==W]
-        for k in range(min(n,8)):counts[strips[k%2]]+=1
-        for i in sorted((i for i in range(len(zones)) if i not in strips),key=lambda i:-sizes[i])[:max(0,n-8)]:counts[i]=1
     hero={i for i,(x,y,r,b) in enumerate(zones) if r-x==round(W*.382)}
     for i in hero:sizes[i]=0
     for _ in range(n-sum(counts)):
@@ -166,23 +170,33 @@ def arrange(state,meta,seed,old=None):
     paths=list(meta)
     n=len(paths)
     if not n:return []
-    zones=zones_for(state);minimum=len(zones)
+    page=full_page(state,n)
+    zones=[(0,0,W,H)] if page else zones_for(state)
+    minimum=len(zones)
+    factor=W/H/board.body_ratio(state)
     count=max(n,minimum,72) if state['repeat'] else n
     fixed={i:s for i,s in enumerate(old or []) if s['lock']}
     if fixed and len(old)==count:
         slots=[s['box'] for s in old];rows=[]
     else:
         fixed={}
-        slots,rows=grid(state['year'],count,statistics.geometric_mean(v['r'] for v in meta.values()),seed,zones)
+        slots,rows=grid(state['year'],count,statistics.geometric_mean(v['r'] for v in meta.values())*factor,seed,zones)
     mode=state['mode']
     custom=mode==14 or state.get('layout')==4
     assigned={}
-    if custom and not fixed:
+    if custom and not fixed and not page:
         buckets={}
         digit_groups=mode==14 and state.get('layout') in (1,2,3)
-        for z in zones:buckets.setdefault(5+sum(z[0]>=left for left in digit_starts(state.get('sides',4))[1:]) if digit_groups else region(z,state['year'],state.get('sides',4)),[]).append(z)
+        if digit_groups:
+            offset=0
+            for i,d in enumerate(state['year']):
+                length=len(geometry(d)[1])
+                buckets[5+i]=zones[offset:offset+length]
+                offset+=length
+        else:
+            for z in zones:buckets.setdefault(region(z,state),[]).append(z)
         if mode!=14:
-            buckets={2:[z for z in zones if region(z,state['year'],state.get('sides',4))!=4],4:buckets[4]}
+            buckets={2:[z for z in zones if region(z,state)!=4],4:buckets[4]}
         tags=state.get('regions',{})
         needs={k:[] for k in buckets}
         for p in paths:
@@ -209,7 +223,7 @@ def arrange(state,meta,seed,old=None):
     for i,s in fixed.items():result[i]=s
     order=[i for i in range(count) if i not in fixed]
     def ratio(i):
-        x,y,r,b=slots[i];return (r-x)/(b-y)
+        x,y,r,b=slots[i];return (r-x)/(b-y)/factor
     def center(i):
         x,y,r,b=slots[i];return ((x+r)/2,(y+b)/2)
     if mode in (1,2,3,4,6):
@@ -240,7 +254,7 @@ def arrange(state,meta,seed,old=None):
         p=pool.pop(0 if mode==6 else min(range(limit),key=cost))
         result[i]=dict(p=p,box=slots[i],lock=False,edit=[1,.5,.5])
         used.append(i)
-    if not fixed:
+    if not fixed and not page:
         fit_zones(state,result,meta,rng)
     if 7<=mode<=12:
         def key(p):
@@ -256,15 +270,41 @@ def arrange(state,meta,seed,old=None):
             x,y,r,b=rect;return (x+r)/2/W,(y+b)/2/H
         groups={}
         for i,a in enumerate(result):
-            if i not in fixed:groups.setdefault(region(a['box'],state['year'],state.get('sides',4))==4 if state.get('layout')==4 else 0,[]).append(i)
+            if i not in fixed:groups.setdefault(region(a['box'],state)==4 if state.get('layout')==4 else 0,[]).append(i)
         for free in groups.values():
             photos=sorted([result[i]['p'] for i in free],key=key)
             for i,p in zip(sorted(free,key=location),photos):result[i]['p']=p
+    if page and not fixed:
+        if mode==14:
+            result.sort(key=lambda a:state['regions'].get(a['p'],0) or 2)
+        board.mosaic(result,meta,state)
+        if mode in (1,2,3,4,6,7,8,9,10,11,12):
+            # Keep the selected hero in place when sorting the other tiles.
+            hero=next((a for a in result if a['p']==state.get('cover')),result[0]) if state.get('pattern')==2 else None
+            free=[a for a in result if a is not hero]
+            def order_key(a):
+                p=a['p']
+                if mode>=7:return key(p)
+                return meta[p]['t' if mode<3 else 'l' if mode<5 else 'date']
+            ordered=sorted(free,key=order_key,reverse=mode in (2,4))
+            def position(a):
+                l,t,r,b=a['box'];x=(l+r)/2/W;y=(t+b)/2/H
+                if mode==6:return y,x
+                if mode==11:return math.hypot(x-.5,y-.5)
+                if mode==12:return x+.7*y
+                return x,y
+            photos=[a['p'] for a in ordered]
+            for a,p in zip(sorted(free,key=position),photos):a['p']=p
+        if mode==14:
+            targets=sorted(result,key=lambda a:sum(a['box'][1::2]))
+            photos=[a['p'] for a in result]
+            for a,p in zip(targets,photos):a['p']=p
     return result
 
 def fit_zones(state,plan,meta,rng):
     # Fill each opening with justified rows. Try columns too, especially for
     # vertical stacks. All photos share the same relative correction per zone.
+    factor=W/H/board.body_ratio(state)
     zones=zones_for(state)
     groups=[[] for _ in zones]
     ratios=[meta[s['p']]['r'] for s in plan]
@@ -283,7 +323,7 @@ def fit_zones(state,plan,meta,rng):
     def evaluate(j,ids,apply=False):
         if not ids:return 0
         if sorted_mode:ids.sort(key=color_key)
-        x,y,r,b=zones[j];w=r-x;h=b-y;n=len(ids)
+        x,y,r,b=zones[j];w=r-x;h=(b-y)*factor;n=len(ids)
         best=float('inf')
         for flip in (False,True):
             if mode==6 and flip and n>1:continue
@@ -317,7 +357,7 @@ def fit_zones(state,plan,meta,rng):
                 u=0;bottom=v+depth*scale+gap
                 for pos in range(a,z):
                     end=u+depth*values[pos]+gap
-                    plan[ids[pos]]['box']=([x+v,y+u,x+bottom,y+end] if flip else [x+u,y+v,x+end,y+bottom])
+                    plan[ids[pos]]['box']=([x+v,y+u/factor,x+bottom,y+end/factor] if flip else [x+u,y+v/factor,x+end,y+bottom/factor])
                     u=end
                 v=bottom
         return best*w*h
@@ -390,11 +430,11 @@ def tile(im,w,h,edit,stretch,bg='#ffffff',extend=True):
 
 
 def render(state,plan,meta,width=1650,full=False):
-    height=round(width*H/W)
+    height=board.body_height(state,width)
     out=Image.new('RGB',(width,height),state['bg'] if plan else '#363b44')
     layout=state.get('layout',0)
     extend=state.get('extend',True)
-    if extend and plan and (len(plan)<len(zones_for(state))+6 or state['mode']==14 or layout==4):
+    if extend and plan and not full_page(state,len(plan)) and (len(plan)<len(zones_for(state))+6 or state['mode']==14 or layout==4):
         colors=[tuple(round(c*.64) for c in meta[a['p']]['c']) for a in sorted(plan,key=lambda a:a['box'][0])]
         wash=Image.new('RGB',(len(colors),1));wash.putdata(colors)
         out=wash.resize((width,height),Image.Resampling.BILINEAR)
@@ -421,14 +461,15 @@ def render(state,plan,meta,width=1650,full=False):
             im=read(p,round(max(r-x,b-y)*1.35))
         else:im=thumb(p,meta[p]['m'])
         im=tone(im,state.get('tone',0),state.get('strength',55))
-        if layout==5 and region(s['box'],state['year'],state.get('sides',4))!=4:im=ImageOps.grayscale(im).convert('RGB')
+        if layout==5 and region(s['box'],state)!=4:im=ImageOps.grayscale(im).convert('RGB')
         out.paste(tile(im,r-x,b-y,s['edit'],state['stretch'],state['bg'],extend),(x,y))
-    if not layout:
-        out=surface(out,state,[box(rect) for rect in geometry(state['year'],state.get('sides',4))[1]])
-    elif layout in (4,5) or (plan and len(plan)<len(geometry(state['year'],state.get('sides',4))[1])):
+    if layout in (0,6) and not state.get('_hide'):
+        out=surface(out,state,[box(rect) for rect in shape(state)[1]])
+    elif layout in (4,5) or (layout in (1,2,3) and plan and len(plan)<len(shape(state)[1])):
         mask=Image.new('L',out.size);draw=ImageDraw.Draw(mask)
-        for rect in geometry(state['year'],state.get('sides',4))[1]:
-            x,y,r,b=box(rect);draw.rectangle((x,y,r-1,b-1),255)
+        for rect in shape(state)[1]:
+            x,y,r,b=box(rect)
+            if x<r and y<b:draw.rectangle((x,y,r-1,b-1),255)
         shade=ImageChops.invert(mask).point(lambda v:int(v*(.47 if layout==4 else .21)))
         out.paste('#08111d',(0,0,width,height),shade)
         # A narrow outside contour keeps the digits readable across similar subjects.

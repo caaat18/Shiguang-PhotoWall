@@ -1,12 +1,16 @@
 # 拾光照片墙
 
-在 Windows 和 Android 上把一年的照片拼成年份海报，或导出带音乐的 MP4。图片处理、视频编码、城市估算都在本机完成。默认年份为 2026，可以改为其他四位年份。
+使用 Windows 版、Android 版或离线网页把一年的照片拼成年份海报，或导出带音乐的 MP4。图片处理、视频编码、城市估算都在本机完成。默认年份为 2026，可以改为其他四位年份。
 
 ## 下载
 
+**[下载离线网页版（单个 HTML，约 1.2 MB）](https://github.com/caaat18/Shiguang-PhotoWall/releases/latest/download/Shiguang-PhotoWall-Web.html)**
+
+下载后用新版 Chrome 或 Edge 打开，无需安装或联网。Windows 已测试，Mac 和手机尚未实机验证，iPhone 文件预览可能无法运行。网页视频格式取决于浏览器。保存的 .sgweb 工程包含原图，分享软件只需发送 HTML。
+
 **[下载 Android 8.0 及以上版本（APK）](https://github.com/caaat18/Shiguang-PhotoWall/releases/latest/download/Shiguang-PhotoWall-Android.apk)**　·　[手机使用说明](android/README.md)
 
-**[下载 Windows x64 免安装版（ZIP，约 125 MB）](https://github.com/caaat18/Shiguang-PhotoWall/releases/latest/download/Shiguang-PhotoWall-Windows-x64.zip)**　·　[查看所有版本](https://github.com/caaat18/Shiguang-PhotoWall/releases)
+**[下载 Windows x64 免安装版（ZIP，约 124 MB）](https://github.com/caaat18/Shiguang-PhotoWall/releases/latest/download/Shiguang-PhotoWall-Windows-x64.zip)**　·　[查看所有版本](https://github.com/caaat18/Shiguang-PhotoWall/releases)
 
 解压整个压缩包，双击 `拾光照片墙.exe` 即可运行，无需安装 Python。GitHub 自动生成的 Source code 压缩包仅供开发者使用。
 
@@ -21,9 +25,9 @@
 - 支持 JPG、JPEG、PNG 和 WebP，建议导入 60～100 张。默认不裁剪、不重复，比例微调上限为 20%。
 - 提供 15 种排版、数字内外拼图、横向与纵向渐变、数字材质和统一调色。
 - 可选年度统计栏，读取 EXIF、镜头、焦段和 GPS。城市取自附近的离线数据点，缺少信息时显示横线。
-- PNG、JPG 支持批量导出三套方案。视频提供 8 种动画和横竖屏，最高 4K。
+- PNG、JPG 支持批量导出三套方案。视频提供 14 种动画和横竖屏，最高 4K。
 
-工程文件和自动保存记录会引用本地文件路径。迁移工程时请一并保留原图和背景音乐。
+Windows 工程文件和自动保存记录会引用本地文件路径。迁移工程时请一并保留原图和背景音乐。
 
 ## 从源码运行
 
@@ -52,6 +56,8 @@ py -3.12 -m venv .venv
 
 | 文件 | 用途 |
 | --- | --- |
+| `web/` | 离线网页源码，在仓库根目录运行 `python web/build.py` 生成单文件 HTML |
+| `board.py` | 画布比例、满版拼图、年份排版 |
 | `android/` | Android 源码和 APK 构建脚本 |
 | `main.py` | Windows 界面、编辑、工程和批量导出 |
 | `wall.py` | 年份轮廓、排版、颜色排序、补边和渲染 |

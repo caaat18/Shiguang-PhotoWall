@@ -11,13 +11,18 @@ import static cn.shiguang.photowall.Wall.*;
 class Movie {
  final Wall wall;final int mode,w,h,rw,rh;final Bitmap image,pic;
  final Canvas cv; final Paint paint=new Paint(3);
- Bitmap next,ambient; Path digits;String music;
+ Bitmap next,ambient,raw; Path digits;String music;
  final ArrayList<Rect> boxes=new ArrayList<>();ArrayList<Float> beats=new ArrayList<>();
  ColorMatrixColorFilter gray;
  Movie(Wall wall,int m,int width,int height,boolean full,String song,int seconds)throws Exception{
   this.wall=wall;w=width;h=height;mode=m;music=song;
-  rw=Math.min(width,(int)(height/(H/(float)W+(wall.footer?.069f:0))));rh=Math.round(rw*(float)H/W);
-  pic=wall.render(wall.choice,rw,full);ambient=Bitmap.createScaledBitmap(pic,22,12,true);
+  rw=Math.min(width,Math.round(height*wall.outputRatio()));rh=wall.bodyHeight(rw);
+  if(wall.overlay()&&(mode==0||mode==1||mode==2||mode==4||mode==6||mode>=8)){
+   raw=wall.render(wall.choice,rw,full,true);
+   pic=raw.copy(Bitmap.Config.ARGB_8888,true);
+   wall.drawYear(pic,wall.digits(rw,rh),rw,rh,false);
+  }else pic=wall.render(wall.choice,rw,full);
+  ambient=Bitmap.createScaledBitmap(pic,22,12,true);
   image=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);cv=new Canvas(image);
   ArrayList<Cell> sorted=new ArrayList<>(wall.plan());
   if(mode==1&&wall.shuffleReveal){
@@ -35,7 +40,7 @@ class Movie {
   for(Cell c:sorted){Rect r=new Rect();RectF b=c.box;
    r.set(Math.round(b.left*rw/W),Math.round(b.top*rh/H),Math.round(b.right*rw/W),Math.round(b.bottom*rh/H));if(!r.isEmpty())boxes.add(r);}
   digits=wall.digits(rw,rh);
-  if(mode==1){
+  if(mode==1&&raw==null){
    // Copy only the persistent parts. Avoid sampling half-pixel seams between tiles.
    next=pic.copy(Bitmap.Config.ARGB_8888,true);Canvas base=new Canvas(next);
    Paint dark=new Paint();dark.setColor(0xff161a23);
@@ -43,11 +48,11 @@ class Movie {
     base.drawRect(0,0,rw,rh,dark);base.clipPath(digits);base.drawBitmap(pic,0,0,null);
    }else for(Rect r:boxes)base.drawRect(r,dark);
   }
-  if(mode==7||mode==2){
+  if(mode==7||(mode==2&&raw==null&&wall.layout!=7)){
    Wall other=Wall.load(wall.cr,wall.save(),cache(wall));other.photos=wall.photos;
    if(mode==7)other.year=wall.year==9999?1000:wall.year+1;
    else{other.layout=1;other.bg=0xff161a23;}
-   other.generate(false);next=other.render(other.choice,rw,full);
+   if(mode!=7||!wall.overlay())other.generate(false);next=other.render(other.choice,rw,full);
   }
   if(mode==5){ColorMatrix matrix=new ColorMatrix();matrix.setSaturation(0);gray=new ColorMatrixColorFilter(matrix);}
   if(mode==6){
@@ -62,7 +67,7 @@ class Movie {
    }finally{ex.release();}
   }
  }
- static Map<String,Photo> cache(Wall w){Map<String,Photo> map=new HashMap<>();for(Photo p:w.photos)map.put(p.uri,p);return map;}
+ static Map<String,Photo> cache(Wall w){Map<String,Photo> map=new HashMap<>();for(Photo p:w.photos)map.put(p.uri,p);if(w.background!=null)map.put(w.background.uri,w.background);return map;}
  static float ease(float f){float v=Math.max(0,Math.min(1,f));return v*v*(3-2*v);}
  void frame(float t){
   paint.setColorFilter(null);paint.setAlpha(255);cv.drawBitmap(ambient,null,new Rect(0,0,w,h),paint);cv.drawColor(0x98000000);
@@ -73,20 +78,42 @@ class Movie {
    float x=Math.max(rw/(2*s),Math.min(rw-rw/(2*s),biggest.centerX())),y=Math.max(rh/(2*s),Math.min(rh-rh/(2*s),biggest.centerY()));cv.translate(-x,-y);
   }
   if(mode==5){paint.setColorFilter(gray);cv.drawBitmap(pic,0,0,paint);paint.setColorFilter(null);paint.setAlpha(Math.round(255*ease(t/.85f)));}
-  cv.drawBitmap(mode==1&&t<.98f?next:pic,0,0,paint);paint.setAlpha(255);
+  cv.drawBitmap(mode==1&&raw==null&&t<.98f?next:pic,0,0,paint);paint.setAlpha(255);
   if(mode==7){paint.setAlpha(Math.round(255*ease((t-.32f)*3)));cv.drawBitmap(next,0,0,paint);}
-  if(mode==2){cv.save();cv.clipPath(digits);paint.setAlpha(Math.round(255*(1-ease((t-.12f)/.66f))));if(wall.layout==0)cv.drawBitmap(next,0,0,paint);else cv.drawColor(paint.getAlpha()<<24|0x161a23);cv.restore();}
-  if(mode==0||(mode==1&&t<.98f)||mode==4||mode==6){
+  if(mode==2&&(raw!=null||wall.layout==7)){
+   paint.setAlpha(Math.round(255*(1-ease((t-.12f)/.66f))));
+   if(raw!=null)cv.drawBitmap(raw,0,0,paint);
+   else{paint.setColor(paint.getAlpha()<<24|0x161a23);cv.drawRect(0,0,rw,rh,paint);}
+  }else if(mode==2){cv.save();cv.clipPath(digits);paint.setAlpha(Math.round(255*(1-ease((t-.12f)/.66f))));if(wall.layout==0)cv.drawBitmap(next,0,0,paint);else cv.drawColor(paint.getAlpha()<<24|0x161a23);cv.restore();}
+  if(t<.98f&&(mode==0||mode==1||mode==4||mode==6||mode>=8)){
    paint.setColor(0xff161a23);
-   if(mode!=1)for(Rect r:boxes)cv.drawRect(r,paint);
+   if(mode!=1||raw!=null)for(Rect r:boxes)cv.drawRect(r,paint);
    int i=0;
    for(Rect r:boxes){
     float f=i/(float)boxes.size(),start=mode==6&&beats.size()>2?beats.get((int)(f*beats.size())):f*.72f;
-    float a=ease((t-start)/(mode==6?.15f:.25f));i++;
+    float span=mode==6?.15f:.25f;
+    if(mode>=8){span=.39f;start=.56f*f;}
+    if(mode==8){span=.66f;start=.22f*f;}
+    if(mode==12)start=.46f*r.exactCenterX()/rw+.095f*r.exactCenterY()/rh;
+    float a=ease((t-start)/span);i++;
     if(a<=0)continue;cv.save();
     if(mode==0)cv.translate((float)Math.cos(i*2.4)*w*(1-a),(float)Math.sin(i*2.4)*h*(1-a));
     if(mode==4)cv.scale((float)Math.sin(a*Math.PI/2),1,r.centerX(),r.centerY());
-    paint.setAlpha(mode==1||mode==6?(int)(255*a):255);cv.drawBitmap(pic,r,r,paint);cv.restore();
+    if(mode==9)cv.translate(((i&1)==0?rw-r.left:-r.right)*(1-a),0);
+    if(mode==10)cv.scale(1,(float)Math.sin(a*Math.PI/2),r.exactCenterX(),r.exactCenterY());
+    if(mode==11||mode==13)cv.scale(a,a,r.exactCenterX(),r.exactCenterY());
+    if(mode==12)cv.translate(0,(float)(.42*r.height()*(1-a)*Math.cos(a*Math.PI)));
+    if(mode==13)cv.rotate((1-a)*((i&1)==0?160:-160),r.exactCenterX(),r.exactCenterY());
+    paint.setAlpha(mode==1||mode==6||mode==8||mode==12?(int)(255*a):255);
+    cv.drawBitmap(raw==null?pic:raw,r,r,paint);cv.restore();
+   }
+   if(raw!=null){
+    cv.save();cv.clipPath(digits);cv.drawBitmap(pic,0,0,null);cv.restore();
+    if(wall.stroke>0){
+     paint.setColor(wall.ink);paint.setStyle(Paint.Style.STROKE);
+     paint.setStrokeWidth(2*Math.max(1,rw*wall.stroke/1000f));
+     cv.save();cv.clipOutPath(digits);cv.drawPath(digits,paint);cv.restore();paint.setStyle(Paint.Style.FILL);
+    }
    }
   }
   cv.restore();

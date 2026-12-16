@@ -33,7 +33,7 @@ def paint(b,colors):
     fill=colors[0] if len(colors)==1 else 'qlineargradient(x1:0,y1:0,x2:1,y2:0,'+','.join('stop:'+str(i/2)+' '+c for i,c in enumerate(colors))+')'
     b.setStyleSheet('background:'+fill+';border:1px solid rgba(128,128,128,0.3);min-width:24px;')
 def fresh():
-    return dict(**copy.deepcopy(options),year='2026',mode=0,gap=0,stretch=20,extend=True,colors=default[:],bg='#ffffff',repeat=False,paths=[],plans=[[],[],[]],index=0)
+    return dict(copy.deepcopy(options),canvas=7,year='2026',mode=0,gap=0,stretch=20,extend=True,colors=default[:],bg='#ffffff',repeat=False,paths=[],plans=[[],[],[]],index=0)
 
 class Job(QThread):
     done=Signal(object,str)
@@ -63,7 +63,7 @@ class View(QGraphicsView):
         for i,s in enumerate(self.w.plan()):
             if self.rectFor(s).contains(pos):return i
     def rectFor(self,s):
-        x,y,r,b=s['box'];a=self.sceneRect().width()/W;d=round(self.sceneRect().width()*H/W)/H
+        x,y,r,b=s['box'];a=self.sceneRect().width()/W;d=board.body_height(self.w.state,self.sceneRect().width())/H
         return QRectF(x*a,y*d,(r-x)*a,(b-y)*d)
     def mousePressEvent(self,e):
         i=self.hit(e);self.start=None
@@ -131,14 +131,19 @@ class Window(QMainWindow):
         controls=layout(side,margin=12,space=9)
         self.year=spin(1000,9999,2026);self.year.setKeyboardTracking(False)
         row(controls,label('年份','title'),None,self.year)
+        self.ratio=combo(board.choices)
+        row(controls,'画布比例',None,self.ratio)
+        self.ratio.activated.connect(self.canvasChoice)
         self.sides=spin(2,12,8,' %');self.sides.setKeyboardTracking(False)
-        row(controls,'两侧间距',None,self.sides)
         self.sides.valueChanged.connect(lambda v:self.setting('sides',v,True))
         self.year.editingFinished.connect(lambda:self.setting('year',str(self.year.value()),True))
-        self.tabs=QTabWidget();self.tabs.setDocumentMode(False);controls.addWidget(self.tabs,1)
+        self.tabs=QTabWidget();self.tabs.setMinimumHeight(245);self.tabs.setDocumentMode(False);controls.addWidget(self.tabs,1)
         def page(title):
-            panel=QWidget();self.tabs.addTab(panel,title)
-            v=layout(panel,margin=8,space=10)
+            panel=QWidget()
+            sc=QScrollArea();sc.setWidgetResizable(True);sc.setWidget(panel)
+            sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            self.tabs.addTab(sc,title)
+            v=layout(panel,margin=7,space=8)
             return v
         outerControls=controls
         controls=page('排版')
@@ -146,13 +151,15 @@ class Window(QMainWindow):
         self.selectors={}
         def selector(k,items,title=''):
             c=combo(items);self.selectors[k]=c
-            if title:controls.addWidget(label(title))
-            controls.addWidget(c)
-            c.activated.connect(lambda i:self.setting(k,i,k=='layout'))
+            if title:row(controls,label(title),c)
+            else:controls.addWidget(c)
+            c.activated.connect(lambda i:self.setting(k,i,k in ('layout','pattern','lines')))
             return c
-        selector('layout',layouts,'照片位置')
+        selector('layout',layouts,'布局')
+        selector('pattern',['智能排版','整齐网格','主图突出'],'排版')
+        row(controls,'两侧间距',None,self.sides)
         self.coverBtn=button('选择背景主照片',self.pickCover);controls.addWidget(self.coverBtn)
-        self.mode=combo(modes);controls.addWidget(label('照片排布'));controls.addWidget(self.mode)
+        self.mode=combo(modes);row(controls,label('排序'),self.mode)
         self.mode.activated.connect(lambda j:self.setting('mode',j,True))
         self.regions=button('分配照片区域',self.assign);controls.addWidget(self.regions)
         self.repeat=QCheckBox('允许重复');self.extend=QCheckBox('智能补边')
@@ -166,8 +173,21 @@ class Window(QMainWindow):
         self.bg=button('',lambda:self.choose(-1));self.bg.setFixedWidth(82)
         row(controls,'背景颜色',None,self.bg)
         controls.addStretch()
-        controls=page('样式')
+        controls=page('文字')
+        selector('lines',['单行  2026','双行  20 / 26','竖排'],'格式')
+        self.numbers={}
+        for key,title,lo,hi,unit in [('size','大小',15,150,' %'),('dx','水平位置',-100,100,' %'),('dy','垂直位置',-100,100,' %'),('stroke','描边',0,12,' ‰')]:
+            c=spin(lo,hi,options[key],unit)
+            c.setKeyboardTracking(False);self.numbers[key]=c
+            c.valueChanged.connect(lambda v,k=key:self.setting(k,v,k!='stroke'))
+            row(controls,title,None,c)
+        self.ink=button('',lambda:self.chooseColor('ink'));self.ink.setFixedWidth(86)
+        row(controls,'描边颜色',None,self.ink)
         selector('style',styles,'数字材质')
+        self.solid=button('选择纯色',lambda:self.chooseColor('solid'))
+        controls.addWidget(self.solid)
+        controls.addStretch()
+        controls=page('样式')
         selector('direction',['从上到下','从左到右'],'渐变方向')
         row(controls,'渐变色',None,button('原色',lambda:self.setting('colors',default[:])))
         self.swatches=[button('',lambda i=i:self.choose(i)) for i in range(3)]
@@ -199,7 +219,8 @@ class Window(QMainWindow):
         controls.addWidget(self.shuffleReveal)
         selector('quality',['720p','1080p','4K'],'视频清晰度')
         self.portrait=QCheckBox('竖屏  9 ∶ 16');self.portrait.clicked.connect(lambda v:self.setting('portrait',v))
-        controls.addWidget(self.portrait)
+        self.follow=QCheckBox('跟随画布比例');self.follow.clicked.connect(lambda v:self.setting('follow',v))
+        controls.addWidget(self.follow);controls.addWidget(self.portrait)
         self.duration=spin(3,60,8,' 秒');self.duration.setKeyboardTracking(False)
         self.duration.valueChanged.connect(lambda v:self.setting('seconds',v))
         row(controls,'时长',None,self.duration)
@@ -240,7 +261,7 @@ class Window(QMainWindow):
         QPushButton#card{{background:{panel};padding:2px;}}
         QPushButton#card:checked{{border:2px solid #46b692;}}
         QTabWidget::pane{{border:none;background:{panel};}}
-        QTabBar::tab{{padding:8px 11px;color:{muted};background:{panel};}}
+        QTabBar::tab{{padding:8px 8px;color:{muted};background:{panel};}}
         QTabBar::tab:selected{{border-bottom:2px solid #46b692;color:{fg};}}
         QLineEdit{{padding:5px;background:{btn};}}
         QScrollArea,QGraphicsView{{border:0;}}
@@ -252,7 +273,7 @@ class Window(QMainWindow):
     def message(self,s):QMessageBox.information(self,'拾光照片墙',s)
     def ask(self,s):return QMessageBox.question(self,'拾光照片墙',s)==QMessageBox.Yes
     def remember(self):
-        self.history.append(copy.deepcopy(self.state));self.history=self.history[-40:];self.future=[]
+        self.history.append(copy.deepcopy(self.state));self.history=self.history[-20:];self.future=[]
     def back(self,redo):
         a,b=(self.future,self.history) if redo else (self.history,self.future)
         if a:b.append(self.state);self.state=a.pop();self.refresh()
@@ -261,8 +282,11 @@ class Window(QMainWindow):
             p=Path(path);tmp=p.with_suffix(p.suffix+'.tmp')
             tmp.write_text(json.dumps(self.state,ensure_ascii=False),encoding='utf8');tmp.replace(p)
         except Exception as e:self.message('保存失败 '+str(e))
-    def refresh(self,save=True):
+    def refresh(self,save=True,redraw=True):
         s=self.state;n=len(s['paths'])
+        if len(self.meta)>n+80:
+            active={p for item in [s,*self.history,*self.future] for p in item['paths']}
+            self.meta={p:v for p,v in self.meta.items() if p in active}
         self.count.setText(f'{n} 张照片')
         self.undo.setEnabled(bool(self.history));self.redo.setEnabled(bool(self.future))
         for c,k in [(self.year,'year'),(self.sides,'sides'),(self.gap,'gap'),(self.stretch,'stretch')]:
@@ -273,14 +297,33 @@ class Window(QMainWindow):
             c.blockSignals(True);c.setValue(s[k]);c.blockSignals(False)
         self.shuffleReveal.setVisible(s['animation']==1)
         self.shuffleReveal.setChecked(s['shuffleReveal'])
+        self.ratio.setItemText(6,f"自定义  {s['cw']} ∶ {s['ch']}" if s['canvas']==6 else '自定义')
+        self.ratio.setCurrentIndex(s['canvas'])
+        self.follow.setChecked(s['follow']);self.portrait.setVisible(not s['follow'])
+        for k,c in self.numbers.items():
+            c.blockSignals(True);c.setValue(s[k]);c.blockSignals(False)
+        self.ink.setEnabled(bool(s['stroke']) and s['layout'] in (0,6));paint(self.ink,[s['ink']])
+        self.tabs.setTabEnabled(1,s['layout']!=7)
         self.coverBtn.setVisible(s['layout']==3)
+        overlay=s['layout'] in (0,6)
+        self.solid.setVisible(overlay and s['style']==11)
+        self.solid.setStyleSheet('background:'+s['solid']+';color:'+('#111111' if QColor(s['solid']).lightness()>128 else '#ffffff'))
+        self.selectors['pattern'].setEnabled(s['layout'] in (0,6,7))
+        self.numbers['stroke'].setEnabled(overlay)
+        self.sides.setEnabled(s['layout']!=7)
+        self.selectors['lines'].setItemText(0,'单行  '+s['year'])
+        self.selectors['lines'].setItemText(1,'双行  '+s['year'][:2]+' / '+s['year'][2:])
+        self.ratio.setItemText(7,'智能适配' if not n or s['canvas']!=7 else f"智能适配  {s['adaptive']:.2f} ∶ 1")
         self.regions.setVisible(s['layout']==4 or s['mode']==14)
         self.regions.setEnabled(bool(n))
         self.mode.setToolTip('时间相关排版优先使用拍摄时间，缺失时使用文件修改时间')
-        self.selectors['style'].setEnabled(s['layout']==0)
+        self.selectors['style'].setEnabled(overlay)
         self.footer.setChecked(s['footer']);self.portrait.setChecked(s['portrait']);self.caption.setText(s['caption'])
         self.audioLabel.setText(Path(s['music']).name if s['music'] else '无背景音乐')
         self.previewBtn.setEnabled(bool(self.plan()));self.movieBtn.setEnabled(bool(self.plan()))
+        if not redraw:
+            if save:self.write(self.auto)
+            return
         data=[self.meta[p] for p in s['paths']]
         a=sum(d['r']>1 for d in data);b=sum(d['r']<1 for d in data)
         self.stats.setText(f'横图 {a}    竖图 {b}    方图 {n-a-b}')
@@ -296,9 +339,9 @@ class Window(QMainWindow):
         self.manage.setEnabled(bool(n));self.reflow.setEnabled(bool(n));self.export.setEnabled(bool(self.plan()))
         for j,b in enumerate(self.cards):
             b.setChecked(j==s['index']);b.setEnabled(bool(self.plan()))
-            b.setIcon(QIcon(pix(render(s,s['plans'][j],self.meta,280))) if self.plan() else QIcon())
+            b.setIcon(QIcon(pix(render(s,s['plans'][j],self.meta,board.preview_width(s,280)))) if self.plan() else QIcon())
         scene=self.view.scene();scene.clear()
-        pm=pix(render(s,self.plan(),self.meta,2160))
+        pm=pix(render(s,self.plan(),self.meta,board.preview_width(s,1920)))
         scene.addPixmap(pm);self.view.setSceneRect(QRectF(pm.rect()))
         for a in self.plan():
             if a['lock']:
@@ -308,16 +351,38 @@ class Window(QMainWindow):
         self.highlight=scene.addRect(QRectF(),QPen(QColor('#98ffe0'),4));self.highlight.hide()
         self.view.fit()
         if not self.plan():
-            hint='拖入照片或文件夹   ·   推荐 60–100 张' if not n else f'至少需要 {len(geometry(s["year"])[0])} 张，或开启重复补齐'
+            hint='拖入照片或文件夹'
+        elif s['pattern']==2 and s['layout'] in (0,6,7):hint='右键设为主图   ·   拖动换位'
         else:hint='拖动换位   ·   双击调整   ·   右键更多'
         self.status.setText(hint)
         if save:self.write(self.auto)
+    def canvasChoice(self,i):
+        s=self.state
+        self.ratio.setCurrentIndex(s['canvas'])
+        if i!=6:return self.setting('canvas',i,True)
+        d=QDialog(self);d.setWindowTitle('自定义比例');l=layout(d,margin=18)
+        a=spin(1,10000,s['cw']);b=spin(1,10000,s['ch'])
+        row(l,'宽',a,'∶','高',b)
+        ok=button('应用',d.accept,'primary')
+        def check():ok.setEnabled(.25<=a.value()/b.value()<=4)
+        a.valueChanged.connect(check);b.valueChanged.connect(check)
+        row(l,label('1 ∶ 4  至  4 ∶ 1'),None,button('取消',d.reject),ok)
+        if d.exec() and self.unlockOK():
+            self.remember();s.update(canvas=6,cw=a.value(),ch=b.value())
+            self.generate();self.refresh()
+    def chooseColor(self,key):
+        col=QColorDialog.getColor(QColor(self.state[key]),self)
+        if col.isValid():self.setting(key,col.name())
     def setting(self,k,v,regen=False):
+        if k=='footer' and self.state['canvas']:regen=True
+        if k in ('lines','dx','dy','size','sides','year'):
+            n=len(self.state['paths'])
+            if full_page(self.state,n) and full_page(dict(self.state,**{k:v}),n):regen=False
         if self.state[k]==v:return
         if regen and (k!='mode' or v==14) and not self.unlockOK():self.refresh(False);return
         self.remember();self.state[k]=v
         if regen:self.generate(k=='mode' and v!=14)
-        self.refresh()
+        self.refresh(redraw=k not in ('seconds','quality','portrait','follow','music','animation','shuffleReveal'))
     def choose(self,i):
         c=QColorDialog.getColor(QColor(self.state['bg'] if i<0 else self.state['colors'][i]),self)
         if c.isValid():
@@ -328,6 +393,8 @@ class Window(QMainWindow):
         self.state['index']=j;self.refresh()
     def generate(self,keep=False):
         s=self.state;meta={p:self.meta[p] for p in s['paths']}
+        if s['canvas']==7:
+            s['adaptive']=board.auto_aspect([v['r'] for v in meta.values()])
         old=self.plan() if keep else None
         s['plans']=[arrange(s,meta,random.randrange(2**32),old) for _ in range(3)]
     def shuffle(self):
@@ -340,6 +407,11 @@ class Window(QMainWindow):
         self.refresh()
     def menu(self,i,pos):
         s=self.plan()[i];menu=QMenu(self)
+        if self.state['layout'] in (0,6,7):
+            def feature():
+                if not self.unlockOK():return
+                self.remember();self.state.update(pattern=2,cover=s['p']);self.generate();self.refresh()
+            menu.addAction('设为主图',feature)
         menu.addAction('调整画面',lambda:self.edit(i))
         def lock():
             self.remember();s['lock']=not s['lock'];self.refresh()
@@ -353,6 +425,7 @@ class Window(QMainWindow):
         preview=QLabel();preview.setFixedSize(540,340);preview.setAlignment(Qt.AlignCenter);l.addWidget(preview)
         try:im=read(s['p'],1500)
         except Exception as e:return self.message(str(e))
+        b=y+(b-y)*W/H/board.body_ratio(self.state)
         pad=min(self.state['gap'],r-x-1,b-y-1)
         r-=pad;b-=pad
         scale=min(540/(r-x),340/(b-y));sl=[]
@@ -420,6 +493,7 @@ class Window(QMainWindow):
         try:self.meta[p]=info(p)
         except Exception as e:return self.message(str(e))
         self.remember();old=self.plan()[i]['p']
+        if self.state['cover']==old:self.state['cover']=p
         if old in self.state['regions']:self.state['regions'][p]=self.state['regions'].pop(old)
         self.state['paths'][self.state['paths'].index(old)]=p
         for plan in self.state['plans']:
@@ -440,7 +514,7 @@ class Window(QMainWindow):
         if d.exec():self.remove([a.toolTip() for a in grid.selectedItems()])
     def clear(self):
         if not self.state['paths'] or self.ask('新建会替换自动保存的进度，继续吗？'):
-            self.remember();self.state=fresh();self.refresh()
+            self.remember();thumb.cache_clear();self.state=fresh();self.refresh()
     def save(self):
         p=QFileDialog.getSaveFileName(self,'保存工程',self.state['year']+' 年度照片墙.sgwall','拾光工程 (*.sgwall)')[0]
         if p:self.write(p)
@@ -455,8 +529,10 @@ class Window(QMainWindow):
                 if file==self.auto and s.get('stretch') in (8,15):s['stretch']=20
             if isinstance(s,dict):
                 if s.setdefault('sides',4) not in range(2,13):raise ValueError('无效间距')
+                if 'canvas' not in s:s['follow']=False
                 for k,v in options.items():s.setdefault(k,copy.deepcopy(v))
             if not isinstance(s,dict) or set(s)!=set(fresh()) or len(s['plans'])!=3 or not (len(s['year'])==4 and s['year'].isdigit()):raise ValueError('无效工程')
+            if not .25<=board.aspect(s)<=4 or s['lines'] not in range(3) or not 15<=s['size']<=150 or max(abs(s['dx']),abs(s['dy']))>100:raise ValueError('无效画布')
             if s["cover"] and not Path(s["cover"]).is_file():s["cover"]=""
             missing=[p for p in s['paths'] if not Path(p).is_file()]
             if missing:
@@ -504,6 +580,7 @@ class Window(QMainWindow):
         labels+=['第 1 位','第 2 位','第 3 位','第 4 位']
         if s['layout'] in (1,2,3):allowed=[0,5,6,7,8]
         if allowed==[0,2,4]:labels[2]='数字外部'
+        if full_page(s,len(s['paths'])):allowed=[0,1,2,3];labels[2]='中间'
         for p in s['paths']:
             v=tags.get(p,0)
             item=QListWidgetItem(QIcon(pix(thumb(p,self.meta[p]['m']))),labels[v]);item.setToolTip(p);grid.addItem(item)
@@ -516,12 +593,12 @@ class Window(QMainWindow):
         p=QFileDialog.getOpenFileName(self,'背景音乐','','音频 (*.wav *.mp3 *.aac *.m4a *.flac *.ogg)')[0]
         if p:self.setting('music',p)
     def previewMovie(self):
-        from motion import frame_source,soundtrack
+        from motion import frame_source,soundtrack,video_size
         s=self.state
         if s['animation']==6 and not s['music']:return self.message('请先选择音乐')
         try:
             beats=soundtrack(s['music'],s['seconds'])[1] if s['music'] else []
-            frame=frame_source(s,self.plan(),self.meta,*( (360,640) if s['portrait'] else (896,504)),beats,False)
+            frame=frame_source(s,self.plan(),self.meta,*video_size(s,True),beats,False)
         except Exception as e:return self.message(str(e))
         dlg=QDialog(self);dlg.setWindowTitle(animations[s['animation']]);l=layout(dlg)
         picture=QLabel();l.addWidget(picture);clock=QElapsedTimer();clock.start()
@@ -530,7 +607,7 @@ class Window(QMainWindow):
             u=clock.elapsed()/1000/s['seconds']
             picture.setPixmap(pix(frame(min(1,u))))
             if u>=1:timer.stop()
-        tick();timer.timeout.connect(tick);timer.start(42);dlg.exec();timer.stop()
+        tick();timer.timeout.connect(tick);timer.start(42);dlg.exec();timer.stop();timer.timeout.disconnect();dlg.deleteLater()
     def movie(self):
         from motion import encode
         s=self.state
@@ -540,12 +617,12 @@ class Window(QMainWindow):
         self.runjob('正在制作视频…',lambda:encode(s,self.plan(),self.meta,p,self.progress.emit),lambda p:self.status.setText('已导出 '+Path(p).name))
     def output(self):
         dlg=QDialog(self);dlg.setWindowTitle('导出图片');l=layout(dlg,margin=20,space=14)
-        size=combo(['原始尺寸','4K','8K','自定义']);width=spin(640,12000,W,' px');height=label('');fmt=combo(['PNG','JPG']);quality=spin(1,100,95,' %')
+        size=combo(['原始尺寸','4K','8K','自定义']);width=spin(160,board.preview_width(self.state,12000),board.preview_width(self.state,W),' px');height=label('');fmt=combo(['PNG','JPG']);quality=spin(1,100,95,' %')
         batch=QCheckBox('批量导出三套方案')
         def update():
             width.setEnabled(size.currentIndex()==3)
-            if size.currentIndex()!=3:width.setValue([W,3840,7680][size.currentIndex()])
-            h=round(width.value()*H/W)+(round(width.value()*.068) if self.state['footer'] else 0)
+            if size.currentIndex()!=3:width.setValue(board.preview_width(self.state,[W,3840,7680][size.currentIndex()]))
+            h=board.body_height(self.state,width.value())+(round(width.value()*.068) if self.state['footer'] else 0)
             height.setText(' × '+str(h)+' px');quality.setEnabled(fmt.currentIndex()==1)
         row(l,'尺寸',size,width,height);row(l,'格式',fmt,None,'质量',quality);l.addWidget(batch)
         size.currentIndexChanged.connect(update);fmt.currentIndexChanged.connect(update);width.valueChanged.connect(update)

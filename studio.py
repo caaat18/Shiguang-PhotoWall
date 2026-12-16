@@ -3,11 +3,12 @@ from collections import Counter
 from pathlib import Path
 from functools import lru_cache
 import math,os,colorsys,datetime,json,random
-styles=['原始渐变','磨砂玻璃','液态玻璃','金属银','香槟金','玫瑰金','霓虹灯','立体浮雕','胶片颗粒','透明镂空','极光']
-layouts=['数字外拼图','数字内 · 纯色底','数字内 · 渐变底','数字内 · 主照片','内外双拼图','内彩外黑白']
+styles=['原始渐变','磨砂玻璃','液态玻璃','金属银','香槟金','玫瑰金','霓虹灯','立体浮雕','胶片颗粒','透明镂空','极光','纯色']
+layouts=['数字外拼图','数字内 · 纯色底','数字内 · 渐变底','数字内 · 主照片','内外双拼图','内彩外黑白','满版拼图 · 叠加年份','满版拼图 · 无文字']
 tones=['原图','电影感','日系清新','复古胶片','黑金夜景','低饱和','冷调蓝灰']
-animations=['照片汇聚','时间回溯','数字揭晓','镜头拉远','多米诺翻转','色彩点亮','音乐卡点','年份跨越']
-options=dict(sides=8,shuffleReveal=True,style=0,direction=0,layout=0,tone=0,strength=55,footer=False,caption='',cover='',regions={},music='',animation=0,seconds=8,portrait=False,quality=1)
+animations=['照片汇聚','时间回溯','数字揭晓','镜头拉远','多米诺翻转','色彩点亮','音乐卡点','年份跨越','渐显','飞入','翻转','缩放','波浪','旋入']
+options=dict(canvas=0,cw=3,ch=2,adaptive=6938/3800,pattern=0,lines=0,size=100,dx=0,dy=0,
+             solid='#94efcf',stroke=0,ink='#ffffff',follow=True,sides=8,shuffleReveal=True,style=0,direction=0,layout=0,tone=0,strength=55,footer=False,caption='',cover='',regions={},music='',animation=0,seconds=8,portrait=False,quality=1)
 def exifdetails(ex):
     data={}
     try:
@@ -79,6 +80,8 @@ def ramp(colors,w,h,horizontal):
     strip.putdata(pixels)
     return strip.resize((w,h),Image.Resampling.NEAREST)
 def surface(out,state,rects):
+    rects=[(x,y,r,b) for x,y,r,b in rects if r>x and b>y]
+    if not rects:return out
     w,h=out.size
     left=min(r[0] for r in rects);top=min(r[1] for r in rects)
     right=max(r[2] for r in rects);bottom=max(r[3] for r in rects)
@@ -91,7 +94,7 @@ def surface(out,state,rects):
     if style in (3,4,5):
         dark,mid,light=[('#3c4656','#a7b4c5','#ffffff'),('#82551f','#dda856','#fff9d6'),('#813e3d','#de9996','#fff0e6')][style-3]
         colors=[dark,mid,light,mid,dark,mid,light,mid]
-    grad=ramp(colors,*size,horizontal)
+    grad=Image.new('RGB',size,state['solid']) if style==11 else ramp(colors,*size,horizontal)
     radius=max(1,w//300)
     if style in (1,2,9):
         # Diffuse colors from adjacent photographs into the glass.
@@ -125,5 +128,10 @@ def surface(out,state,rects):
         def sample(t):return blur.crop((off+t,off+t,off+t+size[0],off+t+size[1]))
         if style in (2,7):grad.paste('#111630',(0,0,*size),ImageChops.subtract(mask,sample(radius)))
         grad.paste('#ffffff',(0,0,*size),ImageChops.subtract(mask,sample(-radius)).point(lambda x:min(255,x*2)))
+    if state.get('stroke'):
+        pen=max(1,round(w*state['stroke']/1000))
+        draw=ImageDraw.Draw(out)
+        for x,y,r,b in rects:
+            draw.rectangle((x-pen,y-pen,r+pen-1,b+pen-1),fill=state['ink'])
     out.paste(grad,(left,top),mask)
     return out
