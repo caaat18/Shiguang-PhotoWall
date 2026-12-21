@@ -26,7 +26,7 @@ async function boot(){
 }
 function download(blob,name){
  if(!blob)throw Error('当前浏览器无法导出此尺寸，请降低分辨率');
- let a=el('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),90000)
+ let a=el('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
 }
 function saveProject(){
  let files=[...images.map(p=>p.file),cover?.file,music],parts=files.map(f=>f?{n:f.name,t:f.type,m:f.lastModified,l:f.size}:null);
@@ -44,6 +44,10 @@ async function restore(data,files,bg,song,keep=true){
  for(let k of ['edge','quality','seconds','size','margin','stretch','gap','stroke','aspect','rw','rh'])if(!Number.isFinite(ns[k]))throw Error('画布参数无效');
  ns.stretch=clamp(ns.stretch,0,20);
  if(ns.aspect<0||ns.aspect>7||ns.rw<=0||ns.rh<=0||ns.edge>12000||ns.edge<160||ns.seconds<1||ns.seconds>60||ns.quality<0||ns.quality>2||!tones[ns.tone]||!effects[ns.motion])throw Error('工程参数超出范围');
+ for(const key of ['title','signature'])if(typeof ns[key]!=='string'||ns[key].length>200)throw Error('标题或署名无效');
+ for(const k of ['titleFont','signFont'])if(!Number.isInteger(ns[k])||!faces[ns[k]])ns[k]=defaults[k];
+ // Before 2.1.1 option 0 also denoted black text for non-empty titles.
+ if(ns.title.trim()&&ns.titleFont===0)ns.titleFont=1;
  if(keep)remember();s=ns;plans=ps;images=loaded;cover=back;music=song||null;zoom=1;pan=[0,0];update(true)
 }
 async function openProject(file){
@@ -66,6 +70,7 @@ function relink(d,files){
  for(let k of Object.keys(ns))if(k in d&&typeof ns[k]===typeof d[k]&&typeof ns[k]!=='object')ns[k]=d[k];
  Object.assign(ns,{adaptive:d.adaptive,year:+d.year,aspect:[7,1,2,3,4,5,6,0][d.canvas||0],rw:d.cw||3,rh:d.ch||2,sort:d.mode,margin:d.sides||4,x:d.dx||0,y:d.dy||0,material:d.direction||0,plan:d.index,motion:d.animation||0,c1:d.colors[0],c2:d.colors[1],c3:d.colors[2],random:d.shuffleReveal!==false,hero:Math.max(0,d.paths.indexOf(d.cover)),regions:Object.fromEntries(d.paths.map((p,i)=>[i,d.regions?.[p]||0]))});
  let ps=d.plans.map(plan=>plan.map(z=>({id:d.paths.indexOf(z.p),x:z.box[0]/6938,y:z.box[1]/3800,r:z.box[2]/6938,b:z.box[3]/3800,lock:!!z.lock,edit:z.edit})));
+ if(ns.titleFont===6||ns.signFont===6)notice('本机字体路径无法跨设备读取，已用系统字体替代');
  let old=s;try{s=ns;let bars=zones().filter(z=>z.inside);for(let z of ps.flat())z.inside=bars.some(t=>t.x<=(z.x+z.r)/2&&(z.x+z.r)/2<t.r&&t.y<=(z.y+z.b)/2&&(z.y+z.b)/2<t.b)}finally{s=old}
  return restore({s:ns,plans:ps},list,d.cover&&d.layout===3?find(d.cover):null,d.music?files.find(f=>name(f.name)===name(d.music)):null)
 }
@@ -113,7 +118,7 @@ input('single',([f])=>job('正在读取照片',async()=>{let p=await decode(f,si
 input('music',([f])=>{remember();music=f;update(true,false)});
 input('project',([f])=>job('打开工程',()=>openProject(f)));
 $('import').onclick=()=>$('photos').click();$('dir').onclick=()=>$('folder').click();
-$('new').onclick=()=>{if(images.length&&!confirm('新建会替换自动保存的进度，继续吗？'))return;remember();s=structuredClone(defaults);images=[];cover=music=null;generate()};
+$('new').onclick=()=>{if(images.length&&!confirm('新建会替换自动保存的进度，继续吗？'))return;remember();releaseRecent();s=structuredClone(defaults);images=[];cover=music=null;generate()};
 $('open').onclick=()=>$('project').click();$('save').onclick=saveProject;
 $('undo').onclick=()=>back(past,future);$('redo').onclick=()=>back(future,past);
 $('shuffle').onclick=()=>{remember();generate(true)};$('manage').onclick=()=>library();

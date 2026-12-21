@@ -463,9 +463,7 @@ def render(state,plan,meta,width=1650,full=False):
         im=tone(im,state.get('tone',0),state.get('strength',55))
         if layout==5 and region(s['box'],state)!=4:im=ImageOps.grayscale(im).convert('RGB')
         out.paste(tile(im,r-x,b-y,s['edit'],state['stretch'],state['bg'],extend),(x,y))
-    if layout in (0,6) and not state.get('_hide'):
-        out=surface(out,state,[box(rect) for rect in shape(state)[1]])
-    elif layout in (4,5) or (layout in (1,2,3) and plan and len(plan)<len(shape(state)[1])):
+    if layout in (4,5) or (layout in (1,2,3) and plan and len(plan)<len(shape(state)[1])):
         mask=Image.new('L',out.size);draw=ImageDraw.Draw(mask)
         for rect in shape(state)[1]:
             x,y,r,b=box(rect)
@@ -479,4 +477,6 @@ def render(state,plan,meta,width=1650,full=False):
             edge=ImageChops.lighter(edge,ImageChops.offset(mask,dx,dy))
         edge=ImageChops.subtract(edge,mask).point(lambda v:int(v*.86))
         out.paste('#ffffff',(0,0,width,height),edge)
+    if not state.get('_hide'):
+        apply_layers(out,text_layers(out,state,[box(rect) for rect in shape(state)[1]],height))
     return add_footer(out,state,meta)

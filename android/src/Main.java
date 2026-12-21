@@ -40,7 +40,7 @@ public class Main extends Activity {
   build();refresh(false);
   if(auto.getBaseFile().exists())run("恢复照片墙",()->{
    try(InputStream in=auto.openRead()){wall=Wall.load(getContentResolver(),readJson(in),new HashMap<>());}
-  },()->refresh(false));
+  },()->refreshLoaded(false));
  }
  public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);build();refresh(false);}
  public void onPause(){
@@ -111,7 +111,7 @@ public class Main extends Activity {
     Bitmap bm=wall.render(j,wall.fitWidth(152),false);BitmapDrawable preview=new BitmapDrawable(getResources(),bm);
     preview.setBounds(0,0,dp(Math.round(24*Math.min(1.7f,wall.outputRatio()))),dp(Math.round(24*Math.min(1,1.7f/wall.outputRatio()))));planBtn.setText(String.valueOf(j+1));planBtn.setContentDescription("方案 "+(j+1));planBtn.setCompoundDrawables(preview,null,null,null);
     planBtn.setPadding(dp(6),0,dp(3),0);
-   }catch(Exception ignored){}
+   }catch(Exception|OutOfMemoryError ignored){}
    add(bar,planBtn,0,dp(43),1,3);
   }
   button(bar,"重排",false,()->{remember();wall.generate(true);refresh(true);});
@@ -122,8 +122,8 @@ public class Main extends Activity {
    row(n+" 张   ·   横 "+a+"   竖 "+b+"   方 "+(n-a-b),"管理照片",this::library);
    row("画布比例",wall.canvas==6?wall.cw+" ∶ "+wall.ch:Board.formats[wall.canvas],this::chooseCanvas);
    if(wall.layout==0||wall.layout>=6)row("排版",Board.patterns[wall.pattern],()->choose("排版",Board.patterns,wall.pattern,i->change(()->wall.pattern=i,2)));
-   row("照片位置",POS[wall.layout],()->choose("照片位置",POS,wall.layout,i->change(()->wall.layout=i,2)));
-   if(wall.layout!=7)slider("两侧间距",2,12,wall.sides,"%",i->change(()->wall.sides=i,2));
+   row("照片位置",POS[wall.layout],()->choose("照片位置",POS,wall.layout,this::chooseLayout));
+   if(wall.layout!=7)spacing();
    row("照片排布",MODES[wall.mode],()->choose("照片排布",MODES,wall.mode,i->change(()->wall.mode=i,i==14?2:1)));
    if(wall.layout==3)row("背景主照片","选择主照片",()->new AlertDialog.Builder(this).setItems(new String[]{"从已导入照片选择","从相册选择"},(d,k)->{if(k==0)library(true);else pick(11);}).show());
    if(wall.layout==4||wall.mode==14)row("长按照片也可指定","管理分区",this::library);
@@ -136,17 +136,45 @@ public class Main extends Activity {
   }else if(tab==4){
    int regen=wall.page()?0:2;
    row("年份",String.valueOf(wall.year),()->input("年份",String.valueOf(wall.year),true,s->{int y=Integer.parseInt(s);if(y<1000||y>9999)throw new IllegalArgumentException();change(()->wall.year=y,regen);}));
-   if(wall.layout==7){row("年份已隐藏","显示年份",()->change(()->wall.layout=6,0));return;}
-   if(wall.layout==6)row("满版拼图","隐藏年份",()->change(()->wall.layout=7,0));
+   if(wall.layout==7){row("文字已隐藏","显示文字",()->change(()->wall.layout=6,0));return;}
+   Typography t=wall.type;
+   if(wall.overlay()){
+    LinearLayout actions=line(true);options.addView(actions);
+    button(actions,"模板数字",!t.custom(),this::useTemplate);
+    button(actions,"隐藏文字",false,()->change(()->wall.layout=7,0));
+   }
+   row("主标题",wall.overlay()&&!t.title.isEmpty()?t.title:"默认年份",()->input("主标题 · 留空使用年份",t.title,false,value->{
+    boolean overlay=!value.isEmpty()||t.titleFont!=0;
+    change(()->{t.setTitle(value);if(overlay)wall.layout=6;},overlay&&!wall.page()?2:0);
+   }));
+   row("标题字体",wall.overlay()?t.label(false):Typography.FACES[0],()->font(false));
+   if(!wall.overlay())hint("自定义标题或字体会切换至满版叠加");
    row("文字排列",Board.lines[wall.lines],()->choose("文字排列",Board.lines,wall.lines,i->change(()->wall.lines=i,regen)));
+   spacing();
    slider("大小",15,150,wall.size,"%",i->change(()->wall.size=i,regen));
    slider("水平位置",-100,100,wall.dx,"%",i->change(()->wall.dx=i,regen));
    slider("垂直位置",-100,100,wall.dy,"%",i->change(()->wall.dy=i,regen));
    if(wall.layout==0||wall.layout==6){
-    row("数字材质",LOOK[wall.style],()->choose("数字材质",LOOK,wall.style,i->change(()->wall.style=i,0)));
+    slider("标题不透明度",0,100,t.opacity,"%",i->change(()->t.opacity=i,0));
+    row("标题材质",LOOK[wall.style],()->choose("标题材质",LOOK,wall.style,i->change(()->wall.style=i,0)));
     if(wall.style==11)colorRow("文字颜色",wall.solid,i->change(()->wall.solid=i,0));
     slider("描边",0,12,wall.stroke,"‰",i->change(()->wall.stroke=i,0));
     if(wall.stroke>0)colorRow("描边颜色",wall.ink,i->change(()->wall.ink=i,0));
+   }
+   row("署名",t.signEnabled?"已开启":"已关闭",()->{
+    if(!t.signEnabled&&t.signature.isEmpty())signature();
+    else change(()->t.signEnabled=!t.signEnabled,0);
+   });
+   if(t.signEnabled){
+    row("署名文字",t.signature,this::signature);
+    row("署名字体",t.label(true),()->font(true));
+    slider("署名大小",1,40,t.signSize,"%",i->change(()->t.signSize=i,0));
+    slider("署名横移",-100,100,t.signX,"%",i->change(()->t.signX=i,0));
+    slider("署名纵移",-100,100,t.signY,"%",i->change(()->t.signY=i,0));
+    slider("署名不透明度",0,100,t.signOpacity,"%",i->change(()->t.signOpacity=i,0));
+    row("署名填充",Typography.FILLS[t.signFill],()->choose("署名填充",Typography.FILLS,t.signFill,i->change(()->t.signFill=i,0)));
+    colorRow(t.signFill==0?"署名颜色":"起始颜色",t.signColor,i->change(()->t.signColor=i,0));
+    if(t.signFill!=0)colorRow("结束颜色",t.signEnd,i->change(()->t.signEnd=i,0));
    }
   }else if(tab==1){
 
@@ -179,6 +207,44 @@ public class Main extends Activity {
    LinearLayout buttons=line(true);options.addView(buttons);button(buttons,"预览",false,this::preview);button(buttons,"导出 MP4",true,this::movie);
   }
  }
+ void spacing(){
+  int regen=wall.page()?0:2;
+  if(wall.lines==0){slider("两侧间距",2,12,wall.sides,"%",i->change(()->wall.sides=i,regen));return;}
+  Typography t=wall.type;
+  slider("上下留白",-1,47,t.topMargin,"%",i->change(()->t.topMargin=i,regen));
+  slider("左右留白",-1,47,t.verticalMargin,"%",i->change(()->t.verticalMargin=i,regen));
+ }
+ void signature(){
+  input("署名",wall.type.signature,false,s->change(()->{wall.type.signature=s;wall.type.signEnabled=!s.isEmpty();},0));
+ }
+ // Only the explicit layout picker starts a fresh numeric heading.
+ // Editing a title, toggling its visibility, and loading history retain the font.
+ void chooseLayout(int layout){
+  if(layout==wall.layout&&(layout!=6||!wall.type.custom()))return;
+  int regen=wall.page()&&layout>=6?0:2;
+  change(()->{
+   if(layout==6)wall.type.setFace(false,0,"",null);
+   wall.layout=layout;
+  },regen);
+ }
+ void useTemplate(){
+  if(wall.type.custom())change(()->wall.type.setFace(false,0,"",null),0);
+ }
+ void font(boolean sign){
+  Typography t=wall.type;
+  int[] ids=sign?new int[]{7,8,9,1,2,3,4,5,6}:new int[]{0,7,8,9,1,2,3,4,5,6};
+  int current=sign?t.signFont:wall.overlay()?t.titleFont:0,index=-1;String[] names=new String[ids.length];
+  for(int i=0;i<ids.length;i++){names[i]=Typography.FACES[ids[i]];if(ids[i]==current)index=i;}
+  choose(sign?"署名字体":"标题字体",names,index,i->{
+   int id=ids[i];
+   if(id==0){useTemplate();return;}
+   if(id==6){pick(sign?13:12);return;}
+   change(()->{
+    t.setFace(sign,id,"",null);
+    if(!sign)wall.layout=6;
+   },sign||wall.page()?0:2);
+  });
+ }
  String popular(int k){
   HashMap<String,Integer> counts=new HashMap<>();int top=0;String result="—";for(Photo p:wall.photos){String s=k==0?p.camera:k==1?p.lens:p.mm;if(!s.isEmpty()){int v=counts.getOrDefault(s,0)+1;counts.put(s,v);if(v>top){top=v;result=s;}}}return result;
  }
@@ -197,12 +263,12 @@ public class Main extends Activity {
   new AlertDialog.Builder(this).setTitle(title).setView(e).setNegativeButton("取消",null).setPositiveButton("确定",(d,i)->{try{fn.set(e.getText().toString().trim());}catch(Exception ex){toast("请输入有效的数值");}}).show();
  }
  void slider(String title,int min,int max,int value,String suffix,NumberFn fn){
-  LinearLayout row=line(true);options.addView(row);TextView t=text(title+"  "+value+suffix,13,ink,false);row.addView(t,dp(116),dp(44));
+  LinearLayout row=line(true);options.addView(row);TextView t=text(title+"  "+(min== -1&&value== -1?"自动":value+suffix),13,ink,false);row.addView(t,dp(116),dp(44));
   SeekBar sb=new SeekBar(this);sb.setMax(max-min);sb.setProgress(value-min);row.addView(sb,lp(0,dp(44),1));
   sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
    public void onStartTrackingTouch(SeekBar v){}
    public void onStopTrackingTouch(SeekBar v){fn.set(min+v.getProgress());}
-   public void onProgressChanged(SeekBar v,int n,boolean user){t.setText(title+"  "+(n+min)+suffix);}
+   public void onProgressChanged(SeekBar v,int n,boolean user){t.setText(title+"  "+(min== -1&&n==0?"自动":(n+min)+suffix));}
   });
  }
  void colorRow(String key,int col,NumberFn fn){row(key,String.format("#%06X",col&0xffffff),()->colorPicker(col,fn));}
@@ -328,12 +394,13 @@ public class Main extends Activity {
   if(a.isEmpty()){toast("没有更多记录");return;}
   run("恢复",()->{String current=wall.save().toString();Map<String,Photo> map=new HashMap<>();for(Photo p:wall.photos)map.put(p.uri,p);wall=Wall.load(getContentResolver(),new JSONObject(a.getLast()),map);b.addLast(current);a.removeLast();},()->refresh(true));
  }
+ void refreshLoaded(boolean save){refresh(save);if(wall.type.missingFont())toast("本地字体不可用，已暂用系统字体，请重新选择");}
  void refresh(boolean save){
   try{
    select(-1);stage.image=wall.render(wall.choice,wall.fitWidth(Math.max(960,Math.min(1600,getResources().getDisplayMetrics().widthPixels*2))),false);
    stage.invalidate();bar.removeAllViews();controls();
    if(save){byte[] data=wall.save().toString().getBytes("UTF-8");FileOutputStream out=auto.startWrite();try{out.write(data);auto.finishWrite(out);}catch(Exception e){auto.failWrite(out);throw e;}}
-  }catch(Exception e){toast("更新失败 "+e.getMessage());}
+  }catch(OutOfMemoryError memory){toast("内存不足，请关闭其他应用再试");}catch(Exception e){toast("更新失败 "+e.getMessage());}
  }
  void change(Runnable fn,int regen){
   if(regen==2&&wall.plan().stream().anyMatch(c->c.lock)){
@@ -342,11 +409,14 @@ public class Main extends Activity {
   remember();fn.run();if(regen!=0)wall.generate(regen==1);refresh(true);}
  interface Task{void execute()throws Exception;}
  void run(String title,Task task,Runnable done){
+  run(title,task,done,msg->{refresh(false);toast("操作失败  "+msg);});
+ }
+ void run(String title,Task task,Runnable done,StringFn onFailure){
   if(busy)return;busy=true;select(-1);progress=ProgressDialog.show(this,"拾光照片墙",title,true,false);
   executor.execute(()->{
    String fail=null;
    try{task.execute();}catch(OutOfMemoryError e){fail="内存不足，请减少照片或降低导出尺寸";}catch(Exception e){android.util.Log.e("Shiguang",title,e);fail=e instanceof SecurityException?"原图无法访问，请重新导入":str(e.getMessage());}
-   String msg=fail;runOnUiThread(()->{if(isDestroyed())return;progress.dismiss();busy=false;if(msg==null)done.run();else{refresh(false);toast("操作失败  "+msg);}});
+   String msg=fail;runOnUiThread(()->{if(isDestroyed())return;progress.dismiss();busy=false;if(msg==null)done.run();else onFailure.set(msg.isEmpty()?"请检查原图授权、剩余空间或降低清晰度":msg);});
   });
  }
  void report(String s){runOnUiThread(()->{if(progress!=null&&busy&&!isDestroyed())progress.setMessage(s);});}
@@ -375,7 +445,7 @@ public class Main extends Activity {
    Intent gallery=new Intent(Intent.ACTION_PICK,MediaStore.Images.Media.EXTERNAL_CONTENT_URI).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,remaining>1).addFlags(1);
    try{startActivityForResult(gallery,code);return;}catch(ActivityNotFoundException ignored){}
   }
-  Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(code==4?"*/*":code==5?"audio/*":"image/*").addFlags(65);
+  Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(code==4||code==12||code==13?"*/*":code==5?"audio/*":"image/*").addFlags(65);
   if(code==1)i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);startActivityForResult(i,code);
  }
  void output(String mime,String name,int code){startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(mime).addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,name),code);}
@@ -392,15 +462,22 @@ public class Main extends Activity {
  }
  void persist(Uri u){try{getContentResolver().takePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}}
  public void onActivityResult(int code,int result,Intent intent){
-  super.onActivityResult(code,result,intent);if(result!=RESULT_OK||intent==null)return;
+  super.onActivityResult(code,result,intent);if(result!=RESULT_OK||intent==null){previewOnly=false;return;}
   Uri uri=intent.getData();ClipData clip=intent.getClipData();
+  if((code==12||code==13)&&uri!=null){
+   persist(uri);boolean sign=code==13;Typeface[] face=new Typeface[1];
+   run("读取字体",()->face[0]=Typography.readFace(getContentResolver(),uri.toString()),()->change(()->{
+    wall.type.setFace(sign,6,uri.toString(),face[0]);if(!sign)wall.layout=6;
+   },sign||wall.page()?0:2));return;
+  }
   if(code==11&&uri!=null){
    persist(uri);Photo[] selectedCover=new Photo[1];
    run("读取主照片",()->selectedCover[0]=wall.read(uri.toString()),()->change(()->{wall.background=selectedCover[0];wall.cover=uri.toString();},0));return;
   }
   if(code==7){run("保存工程",()->{try(OutputStream out=getContentResolver().openOutputStream(uri,"wt")){out.write(wall.save().toString().getBytes("UTF-8"));}},()->toast("工程已保存"));return;}
-  if(code==4){remember();run("打开工程",()->{try(InputStream in=getContentResolver().openInputStream(uri)){wall=Wall.load(getContentResolver(),readJson(in),new HashMap<>());}},()->refresh(true));return;}
+  if(code==4){remember();run("打开工程",()->{try(InputStream in=getContentResolver().openInputStream(uri)){wall=Wall.load(getContentResolver(),readJson(in),new HashMap<>());}},()->refreshLoaded(true));return;}
   if(code==5){persist(uri);music=uri.toString();controls();return;}
+  if((code==8||code==9||code==10)&&uri==null){previewOnly=false;toast("未选择保存位置");return;}
   if(code==8){exportImages(uri);return;}
   if(code==9){exportMovie(uri);return;}
   if(code==10){exportImages(uri);return;}
@@ -448,27 +525,123 @@ public class Main extends Activity {
    else output(png?"image/png":"image/jpeg","拾光照片墙_"+wall.year+(png?".png":".jpg"),8);
   }).show();
  }
- Uri media(String name,String mime,boolean video)throws IOException{
-  ContentValues v=new ContentValues();v.put("_display_name",name);v.put("mime_type",mime);v.put("relative_path",(video?"Movies":"Pictures")+"/拾光照片墙");v.put("is_pending",1);
-  Uri u=getContentResolver().insert(video?MediaStore.Video.Media.EXTERNAL_CONTENT_URI:MediaStore.Images.Media.EXTERNAL_CONTENT_URI,v);if(u==null)throw new IOException("无法创建文件");return u;
+ // Keep an actionable result instead of a short toast. Android 10+ publishes
+ // only after the stream closed and MediaStore confirmed a non-empty file.
+ static class ExportResult {
+  Uri uri;String mime="",where="",name="",size="";int count;
  }
- void finishFile(Uri u,boolean ok){
-  if(!ok){getContentResolver().delete(u,null,null);return;}
-  ContentValues v=new ContentValues();v.put("is_pending",0);getContentResolver().update(u,v,null,null);
+ static class Destination {
+  Uri uri;String where,name;boolean managed;
  }
+ Destination destination(Uri requested,String name,String mime,boolean video)throws IOException{
+  Destination d=new Destination();d.name=name;
+  if(requested!=null){
+   d.uri=batch&&!video?DocumentsContract.createDocument(getContentResolver(),
+    DocumentsContract.buildDocumentUriUsingTree(requested,DocumentsContract.getTreeDocumentId(requested)),mime,name):requested;
+   d.where="所选文件夹";
+   if(d.uri==null)throw new IOException("无法在所选文件夹创建文件");
+   return d;
+  }
+  d.managed=true;
+  String folder=(video?Environment.DIRECTORY_MOVIES:Environment.DIRECTORY_PICTURES)+"/拾光照片墙";
+  ContentValues v=new ContentValues();v.put(MediaStore.MediaColumns.DISPLAY_NAME,name);
+  v.put(MediaStore.MediaColumns.MIME_TYPE,mime);v.put(MediaStore.MediaColumns.IS_PENDING,1);
+  v.put(MediaStore.MediaColumns.RELATIVE_PATH,folder);
+  try{
+   d.uri=getContentResolver().insert(video?MediaStore.Video.Media.EXTERNAL_CONTENT_URI:MediaStore.Images.Media.EXTERNAL_CONTENT_URI,v);
+  }catch(RuntimeException unavailable){android.util.Log.w("Shiguang","相册不可写",unavailable);}
+  if(d.uri==null){
+   folder=Environment.DIRECTORY_DOWNLOADS+"/拾光照片墙";
+   v.put(MediaStore.MediaColumns.RELATIVE_PATH,folder);d.uri=getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,v);
+  }
+  if(d.uri==null)throw new IOException("无法创建文件，请选择其他文件夹");
+  d.where=folder;return d;
+ }
+ interface WriteFile{void write(OutputStream stream)throws Exception;}
+ void saveFile(Destination d,String mime,WriteFile fn,ExportResult result)throws Exception{
+  ContentResolver cr=getContentResolver();boolean ok=false;
+  try{
+   try(OutputStream out=cr.openOutputStream(d.uri,"wt")){
+    if(out==null)throw new IOException("存储空间不可用");
+    fn.write(out);out.flush();
+   }
+   if(d.managed){
+    try(android.os.ParcelFileDescriptor fd=cr.openFileDescriptor(d.uri,"r")){
+     if(fd==null||fd.getStatSize()==0)throw new IOException("文件未写入，请检查剩余空间");
+    }
+    ContentValues v=new ContentValues();v.put(MediaStore.MediaColumns.IS_PENDING,0);
+    if(cr.update(d.uri,v,null,null)<1)throw new IOException("系统未确认保存，请选择其他文件夹");
+   }
+   ok=true;
+   try(Cursor c=cr.query(d.uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){
+    if(c!=null&&c.moveToFirst()&&!c.isNull(0))d.name=c.getString(0);
+   }catch(Exception ignored){}
+   result.uri=d.uri;result.mime=mime;result.where=d.where;result.name=d.name;result.count++;
+  }finally{
+   if(d.managed&&!ok)try{cr.delete(d.uri,null,null);}catch(Exception ignored){}
+  }
+ }
+ void showSaved(ExportResult result){
+  String title=result.count>1?"已保存 "+result.count+" 张照片":"已保存";
+  String caption=result.where+"\n"+(result.count>1?"最后一张 · ":"")+result.name+"\n"+result.size;
+  new AlertDialog.Builder(this).setTitle(title).setMessage(caption)
+   .setNegativeButton("完成",null).setPositiveButton(result.count>1?"查看最后一张":"打开", (d,i)->{
+    Intent view=new Intent(Intent.ACTION_VIEW).setDataAndType(result.uri,result.mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+    try{startActivity(view);}catch(Exception e){
+     new AlertDialog.Builder(this).setTitle("请在相册或文件管理中查看").setMessage(caption).setPositiveButton("知道了",null).show();
+    }
+   }).show();
+ }
+ void chooseExport(boolean video){
+  if(video)output("video/mp4","拾光_"+wall.year+".mp4",9);
+  else if(batch)startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),10);
+  else output(png?"image/png":"image/jpeg","拾光照片墙_"+wall.year+(png?".png":".jpg"),8);
+ }
+ void exportTask(boolean video,ExportResult result,Task task){
+  if(busy)return;
+  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+  run(video?"准备视频":"生成高清图片",task,()->{
+   getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+   showSaved(result);
+  },reason->{
+   getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+   if(result.count>0)reason="已保存 "+result.count+" 张至 "+result.where+"\n"+reason;
+   final Runnable retry=()->{if(Build.VERSION.SDK_INT<29)chooseExport(video);else if(video)exportMovie(null);else exportImages(null);};
+   AlertDialog.Builder b=new AlertDialog.Builder(this).setTitle("导出未完成").setMessage(reason)
+    .setNegativeButton("关闭",null).setPositiveButton("重试",(d,i)->retry.run());
+   b.setNeutralButton("更多方式",(d,i)->{
+    String[] labels={"另存到文件夹",video?"改用 720p":"改用高清 JPG","用预览图导出"};
+    new AlertDialog.Builder(this).setTitle("重新导出").setItems(labels,(q,k)->{
+     if(k==0)chooseExport(video);
+     if(k==1){if(video){videoWidth=1280;controls();}else{width=1920;png=false;}retry.run();}
+     if(k==2){
+      if(video){videoWidth=1280;controls();}else width=1920;
+      previewOnly=true;retry.run();
+     }
+    }).show();
+   }).show();
+  });
+ }
+ boolean previewOnly;
  void exportImages(Uri dest){
-  run("生成高清图片",()->{
+  ExportResult result=new ExportResult();final boolean previews=previewOnly;previewOnly=false;
+  exportTask(false,result,()->{
    String mime=png?"image/png":"image/jpeg";long time=System.currentTimeMillis();
    for(int i=0;i<(batch?3:1);i++){
     int k=batch?i:wall.choice;report("导出方案 "+(k+1));
-    Bitmap image=wall.render(k,wall.fitWidth(width),true);
-    String name="拾光_"+wall.year+"_"+time+"_"+(k+1)+(png?".png":".jpg");
-    Uri target=dest==null?media(name,mime,false):batch?DocumentsContract.createDocument(getContentResolver(),DocumentsContract.buildDocumentUriUsingTree(dest,DocumentsContract.getTreeDocumentId(dest)),mime,name):dest;
-    boolean ok=false;
-    try{try(OutputStream out=getContentResolver().openOutputStream(target,"wt")){if(!image.compress(png?Bitmap.CompressFormat.PNG:Bitmap.CompressFormat.JPEG,quality,out))throw new IOException("图片写入失败");}ok=true;}
-    finally{image.recycle();if(dest==null)finishFile(target,ok);}
+    int w=wall.fitWidth(width);
+    if(w*(long)wall.bodyHeight(w)*4>Runtime.getRuntime().maxMemory()*.75)
+     throw new IOException("当前画布超过设备内存，请降低尺寸");
+    Bitmap image=wall.render(k,w,!previews);
+    try{
+     String name="拾光_"+wall.year+"_"+time+"_"+(k+1)+(png?".png":".jpg");
+     result.size=image.getWidth()+" × "+image.getHeight()+" px"+(previews?" · 使用预览图":"");
+     saveFile(destination(dest,name,mime,false),mime,out->{
+      if(!image.compress(png?Bitmap.CompressFormat.PNG:Bitmap.CompressFormat.JPEG,quality,out))throw new IOException("图片写入失败");
+     },result);
+    }finally{image.recycle();}
    }
-  },()->toast(dest==null?"已保存至相册 · 拾光照片墙":"图片已保存"));
+  });
  }
  int[] videoSize(int edge){
   float a=wall.follow?wall.outputRatio():portrait?9f/16:16f/9;
@@ -480,9 +653,10 @@ public class Main extends Activity {
    int[] dims=videoSize(640);Movie scene=new Movie(wall,animation,dims[0],dims[1],false,music,duration);
    ImageView v=new ImageView(this);v.setAdjustViewBounds(true);
    Dialog d=new AlertDialog.Builder(this).setTitle(effects[animation]).setView(v).setPositiveButton("关闭",null).create();d.show();
+   d.setOnDismissListener(ignored->{v.setImageDrawable(null);scene.recycle();});
    long start=SystemClock.uptimeMillis();
    v.post(new Runnable(){public void run(){if(!d.isShowing())return;float t=Math.min(1,(SystemClock.uptimeMillis()-start)/(duration*1000f));scene.frame(t);v.setImageBitmap(scene.image);v.invalidate();if(t<1)v.postDelayed(this,40);}});
-  }catch(Exception e){toast(str(e.getMessage()));}
+  }catch(OutOfMemoryError e){toast("内存不足，请稍后重试");}catch(Exception e){toast(str(e.getMessage()));}
  }
  void movie(){
   if(wall.photos.isEmpty()){toast("请先导入照片");return;}
@@ -490,16 +664,34 @@ public class Main extends Activity {
   if(Build.VERSION.SDK_INT>=29)exportMovie(null);else output("video/mp4","拾光_"+wall.year+".mp4",9);
  }
  void exportMovie(Uri dest){
-  int[] dims=videoSize(videoWidth);final int w=dims[0],h=dims[1];
-  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-  run("准备视频",()->{
+  ExportResult result=new ExportResult();final boolean previews=previewOnly;previewOnly=false;
+  exportTask(true,result,()->{
    File temp=File.createTempFile("sgm",".mp4",getCacheDir());
    try{
-    Movie scene=new Movie(wall,animation,w,h,true,music,duration);
-    scene.encode(temp,duration,i->report("正在制作视频  "+i+"%"));
-    Uri u=dest==null?media("拾光_"+wall.year+"_"+System.currentTimeMillis()+".mp4","video/mp4",true):dest;
-    boolean ok=false;try{try(InputStream in=new FileInputStream(temp);OutputStream out=getContentResolver().openOutputStream(u,"wt")){byte[] buffer=new byte[65536];int n;while((n=in.read(buffer))>0)out.write(buffer,0,n);}ok=true;}finally{if(dest==null)finishFile(u,ok);}
-   }finally{temp.delete();runOnUiThread(()->getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON));}
-  },()->toast(dest==null?"已保存至相册 · 拾光照片墙":"视频已保存"));
+    int[] dims=videoSize(videoWidth);
+    // Prefer exact dimensions and a second encoder over dropping resolution.
+    // Some hardware encoders only accept a multiple of 8/16 pixels.
+    Movie.Encoder encoder=Movie.encoder(dims[0],dims[1],0);
+    if(encoder==null)throw new IOException("当前设备不支持此视频尺寸，请降低清晰度");
+    Movie scene=new Movie(wall,animation,encoder.width,encoder.height,!previews,music,duration);
+    try{
+     try{scene.encode(temp,duration,i->report("正在制作视频  "+i+"%"),encoder);}
+     catch(IOException|IllegalArgumentException|IllegalStateException problem){
+      Movie.Encoder fallback=Movie.encoder(encoder.width,encoder.height,1);
+      if(fallback==null||fallback.width!=encoder.width||fallback.height!=encoder.height)throw problem;
+      report("正在切换视频编码器");
+      scene.encode(temp,duration,i->report("正在制作视频  "+i+"%"),fallback);
+     }
+    }finally{scene.recycle();}
+    if(temp.length()==0)throw new IOException("生成的视频为空，请重试");
+    result.size=encoder.width+" × "+encoder.height+" px"+(previews?" · 使用预览图":"");
+    String name="拾光_"+wall.year+"_"+System.currentTimeMillis()+".mp4";
+    saveFile(destination(dest,name,"video/mp4",true),"video/mp4",out->{
+     try(InputStream in=new FileInputStream(temp)){
+      byte[] buf=new byte[65536];int n;while((n=in.read(buf))>0)out.write(buf,0,n);
+     }
+    },result);
+   }finally{temp.delete();}
+  });
  }
 }

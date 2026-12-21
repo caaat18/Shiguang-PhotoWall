@@ -12,7 +12,8 @@ $('stop').onclick=()=>cancelled=true;
 function el(tag,txt,cls){let v=document.createElement(tag);if(txt!==undefined)v.textContent=txt;if(cls)v.className=cls;return v}
 function button(title,fn,cls){let v=el('button',title,cls);v.onclick=fn;return v}
 function line(...nodes){let v=el('div',undefined,'line');v.append(...nodes);return v}
-function openDialog(title,wide=false){dialog.replaceChildren(el('h3',title));dialog.className=wide?'wide':'';if(!dialog.open)dialog.showModal()}
+function openDialog(title,wide=false){for(let c of dialog.querySelectorAll('canvas'))c.width=1;dialog.replaceChildren(el('h3',title));dialog.className=wide?'wide':'';if(!dialog.open)dialog.showModal()}
+dialog.addEventListener('close',()=>{if(!dialog.open){for(let c of dialog.querySelectorAll('canvas'))c.width=1;dialog.replaceChildren()}});
 dialog.onclick=e=>{if(e.target===dialog&&e.clientX<dialog.getBoundingClientRect().left)dialog.close()};
 const closeDialog=()=>dialog.close(),cancel=()=>button('取消',closeDialog);
 function field(parent,obj,k,title,type,fn,min,max,unit){
@@ -39,22 +40,14 @@ function panel(){
   if(s.aspect===6)add(button('自定义  '+s.rw+' ∶ '+s.rh,customRatio));
   let n=images.filter(p=>p.r>1).length,m=images.filter(p=>p.r<1).length;
   add(el('small','横图 '+n+'　  竖图 '+m+'　  方图 '+(images.length-n-m)));
-  f('layout','布局',layouts);if(s.layout===0&&(images.length<32||s.pattern||!s.autoPage))f('autoPage','自动切换满版','checkbox');if([6,7].includes(s.layout)||s.layout===0&&s.autoPage)f('pattern','排版',['智能排版','整齐网格','主图突出']);
-  if(s.layout!==7)pct('margin','两侧间距',2,12);
+  field(tools,s,'layout','布局',layouts,v=>setting('layout',v,true));if(s.layout===0&&(images.length<32||s.pattern||!s.autoPage))f('autoPage','自动切换满版','checkbox');if([6,7].includes(s.layout)||s.layout===0&&s.autoPage)f('pattern','排版',['智能排版','整齐网格','主图突出']);
+  if(s.layout!==7&&!s.lines)pct('margin','两侧间距',2,12);
   if(s.layout===3)add(button('选择背景主照片',()=>{openDialog('选择背景主照片');dialog.append(line(button('已导入照片',()=>library('cover')),button('从相册选择',()=>{closeDialog();pickSingle('cover')})),line(cancel()))}));
   f('sort','排序',sorts);if(s.layout===4||s.sort===14)add(button('分配照片区域',()=>library('regions')));
   let pair=line();for(let [k,t] of [['repeat','允许重复'],['extend','智能补边']]){let l=el('label'),e=el('input');e.type='checkbox';e.checked=s[k];e.onchange=()=>setting(k,e.checked);l.append(e,t);pair.append(l)}add(pair);
   pct('stretch','拉伸上限',0,20);f('gap','照片间距','number',0,80,'px');f('bg','背景颜色','color')
  }else if(tab===1){
-  if(s.layout===7)add(button('显示年份',()=>setting('layout',6)));
-  else{
-   let y=String(s.year);f('lines','格式',['单行  '+y,'双行  '+y.slice(0,2)+' / '+y.slice(2),'竖排']);
-   pct('size','大小',15,150);pct('x','水平位置',-100,100);pct('y','垂直位置',-100,100);
-   if([0,6].includes(s.layout)){
-    f('stroke','描边','number',0,12,'‰');f('ink','描边颜色','color');f('style','数字材质',styles);
-    if(s.style===11)f('solid','文字颜色','color')
-   }if(s.layout===6)add(button('隐藏年份',()=>setting('layout',7)))
-  }
+  titlePanel(f,pct,add)
  }else if(tab===2){
   f('material','渐变方向',['从上到下','从左到右']);add(line(el('span','渐变色'),button('原色',()=>setColors([defaults.c1,defaults.c2,defaults.c3]))));
   let sw=line();for(let k of ['c1','c2','c3']){let e=el('input');e.type='color';e.value=s[k];e.onchange=()=>setting(k,e.value);sw.append(e)}add(sw);
@@ -81,11 +74,15 @@ function snapshot(){return {s:structuredClone(s),images:images.slice(),cover,mus
 function remember(){past.push(snapshot());if(past.length>20)past.shift();future=[]}
 function back(a,b){if(!a.length)return;b.push(snapshot());({s,images,plans,music,cover}=a.pop());update(true)}
 function unlock(){return !plans.some(p=>p.some(z=>z.lock))||confirm('重新排版将解除位置锁定，继续吗？')}
-function setting(k,v){
+function setting(k,v,fromLayoutPicker=false){
  if(k==='aspect'&&v===6){panel();customRatio();return}
- let reflow=['autoPage','aspect','pattern','layout','repeat','sort','footer'].includes(k)||(['margin','lines','year','x','y','size'].includes(k)&&!whole());
+ let reflow=['autoPage','aspect','pattern','layout','repeat','sort','footer'].includes(k)||(['verticalMargin','topMargin','margin','lines','year','x','y','size'].includes(k)&&!whole());
+ // Changing only the overlay keeps full-page cells and their locks intact.
+ if(k==='layout'&&v>=6&&whole())reflow=false;
  if(reflow&&k!=='sort'&&!unlock()){panel();return}
- remember();s[k]=v;if(reflow)generate(k==='sort');else update(false,!['motion','quality','seconds','random','follow','portrait'].includes(k))
+ remember();s[k]=v;
+ if(fromLayoutPicker&&k==='layout'&&v===6){s.title='';s.titleFont=0}
+ if(reflow)generate(k==='sort');else update(false,!['motion','quality','seconds','random','follow','portrait'].includes(k))
 }
 function generate(keep=false){
  delete s.adaptive;s.seed++;let old=keep?current():null;plans=[0,1,2].map(i=>arrange(i,old));zoom=1;pan=[0,0];update(true)
@@ -96,7 +93,8 @@ function update(files=false,redraw=true){
  $('count').textContent=images.length+' 张照片';for(let id of ['manage','shuffle','export'])$(id).disabled=!images.length;
  panel();
  if(redraw){
-  size(cv,1920);draw(cv,current());fit();marks();
+  loadFonts();size(cv,mobileDevice?1280:1920);draw(cv,current());fit();marks();
+  for(let prev of $('plans').querySelectorAll('canvas'))prev.width=1;
   $('plans').replaceChildren(...plans.map((p,i)=>{
    let b=button('方案 '+(i+1),()=>{s.plan=i;update()},i===s.plan?'active':'');
    if(p.length){let c=canvas(1,1);size(c,280);draw(c,p);b.prepend(c)}else b.disabled=true;

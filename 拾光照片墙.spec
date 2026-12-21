@@ -1,7 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 from PyInstaller.utils.hooks import collect_all
 
-datas = [('icon.ico', '.'), ('cities.json', '.')]
+datas = [('icon.ico', '.'), ('cities.json', '.'), ('fonts/*.ttf','fonts'), ('fonts/*-OFL.txt','fonts')]
 binaries = []
 hiddenimports = []
 tmp_ret = collect_all('av')

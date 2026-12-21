@@ -45,13 +45,13 @@ async function metadata(file){
 const canvas=(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h});
 async function scaled(file,edge){
  let im=new Image(),url=URL.createObjectURL(file);im.src=url;
- try{await im.decode();let f=Math.min(1,edge/Math.max(im.width,im.height)),c=canvas(Math.max(1,Math.round(im.width*f)),Math.max(1,Math.round(im.height*f)));
- let ctx=c.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(im,0,0,c.width,c.height);return c
+ try{await within(im.decode(),30000,'读取照片超时 · '+file.name);let f=Math.min(1,edge/Math.max(im.width,im.height)),c=canvas(Math.max(1,Math.round(im.width*f)),Math.max(1,Math.round(im.height*f)));
+ let ctx=c.getContext('2d');if(!ctx)throw Error('图片内存不足，请减小尺寸');ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(im,0,0,c.width,c.height);return c
  }finally{URL.revokeObjectURL(url);im.src=''}
 }
-async function decode(file,edge=432){
+async function decode(file,edge=mobileDevice?320:432){
  let img=await scaled(file,edge),c=canvas(12,12).getContext('2d');c.drawImage(img,0,0,12,12);
- let pix=c.getImageData(0,0,12,12).data,list=[];
+ let pix=c.getImageData(0,0,12,12).data,list=[];c.canvas.width=1;
  for(let i=0;i<pix.length;i+=4)list.push([pix[i],pix[i+1],pix[i+2]]);
  let mean=g=>[0,1,2].map(k=>sum(g.map(v=>v[k]))/g.length),[r,g,b]=mean(list),sat=p=>Math.max(...p)-Math.min(...p),rgb=mean(list.sort((x,y)=>sat(y)-sat(x)).slice(0,36));
  return {img,file,r:img.width/img.height,mean:[r,g,b],rgb,color:hex(rgb),heat:(r-b)*.7+(rgb[0]-rgb[2])*.3,hue:hsl(rgb)[0],light:.299*r+.587*g+.114*b,...await metadata(file)}
@@ -72,4 +72,3 @@ function tone(im,gray,mono=false){
   if(gray)d[j]=d[j+1]=d[j+2]=.299*d[j]+.587*d[j+1]+.114*d[j+2]
  }c.putImageData(p,0,0);return c.canvas
 }
-

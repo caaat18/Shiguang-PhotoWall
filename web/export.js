@@ -21,23 +21,39 @@ function exportDialog(){
  measure();dialog.append(line(cancel(),button('导出',()=>{closeDialog();for(let k of ['edge','sizePreset','format','jpeg'])s[k]=o[k];autosave();output(o.batch)},'primary')))
 }
 $('export').onclick=exportDialog;
-function output(batch=false){return job('正在从原图导出',async()=>{
- let c=canvas(1,1),items=[],date=Date.now();size(c,s.edge);
- if(!c.getContext('2d'))throw Error('画布过大，请调低长边尺寸');
+function output(batch=false,edge=s.edge,fromPreview=false,largeOK=false){return job(fromPreview?'正在从预览图导出':'正在从原图导出',async()=>{
+ let c=canvas(1,1),items=[],date=Date.now();
  try{
-  for(let i of batch?[0,1,2]:[s.plan]){
-   checkpoint();$('work').textContent='正在导出方案 '+(i+1);await full(c,plans[i]);checkpoint();
-   let blob=await new Promise(ok=>c.toBlob(ok,s.format?'image/jpeg':'image/png',s.jpeg/100));
-   if(!blob)throw Error('导出失败，请调低长边尺寸');
-   items.push(['拾光_'+s.year+'_'+date+'_方案'+(i+1)+(s.format?'.jpg':'.png'),blob])
+  await loadFonts();checkpoint();
+  const area=Math.round(edge*Math.min(1,outputAspect()))*Math.round(edge/Math.max(1,outputAspect()));
+  if(isAppleTouch&&area>16777216&&!largeOK){
+   openDialog('大尺寸导出');
+   let actions=el('div',undefined,'stack');
+   actions.append(button('降低分辨率重试',()=>{closeDialog();output(batch,3840,fromPreview)},'primary'),
+    button('继续按所选尺寸导出',()=>{closeDialog();output(batch,edge,fromPreview,true)}),cancel());
+   dialog.append(el('p','此尺寸内存占用较高，浏览器可能关闭页面。建议先保存工程或改用 4K。'),actions);return
   }
-  if(batch)download(await zip(items),'拾光_'+s.year+'_三套方案.zip');else download(items[0][1],items[0][0])
+  size(c,edge);
+  if(!c.getContext('2d'))throw Error('画布过大，请调低长边尺寸');
+  for(let i of batch?[0,1,2]:[s.plan]){
+   checkpoint();$('work').textContent='正在导出方案 '+(i+1);
+   if(fromPreview)draw(c,plans[i]);else await full(c,plans[i]);checkpoint();
+   let blob=await within(new Promise(ok=>c.toBlob(ok,s.format?'image/jpeg':'image/png',s.jpeg/100)),45000,'图片编码超时');
+   if(!blob?.size)throw Error('图片编码失败，请降低分辨率');
+   items.push(['拾光_'+s.year+'_'+date+(fromPreview?'_预览':'')+'_方案'+(i+1)+(s.format?'.jpg':'.png'),blob])
+  }
+  c.width=c.height=1;checkpoint();
+  let result=batch?await zip(items):items[0][1];checkpoint();
+  saveResult(result,batch?'拾光_'+s.year+'_三套方案.zip':items[0][0],batch?items:[])
+ }catch(e){
+  exportFailure(e,()=>output(batch,edge,fromPreview,largeOK),edge>1280?()=>output(batch,edge>3840?3840:edge>1920?1920:1280,fromPreview):null,
+   fromPreview?null:()=>output(batch,Math.min(1920,edge),true),'使用预览图导出（清晰度较低）')
  }finally{c.width=c.height=1}
 })}
 function frames(out){
- let mode=s.motion,[w,h]=dims(out),p=current(),raw=canvas(w,out.height),final=canvas(w,out.height),base=canvas(w,out.height),alt,tiles=p.slice();
+ let mode=s.motion,[w,h]=dims(out),p=current(),raw,final=canvas(w,out.height),base=canvas(w,out.height),alt,tiles=p.slice();
  draw(final,p);let b=base.getContext('2d'),overlay=whole()&&s.layout!==7;
- if(overlay)draw(raw,p,false);else raw=final;
+ if(overlay){raw=canvas(w,out.height);draw(raw,p,false)}else raw=final;
  let ease=t=>(t=clamp(t,0,1),t*t*(3-2*t));
  if(mode===1){if(s.random){
   let groups=[[],[],[],[]];for(let z of tiles)groups[Number(z.x+z.r>=1)+2*Number(z.y+z.b>=1)].push(z);
@@ -56,7 +72,7 @@ function frames(out){
   let year=s.year;try{s.year=year===9999?1000:year+1;alt=canvas(w,out.height);draw(alt,overlay?p:arrange(s.plan))}finally{s.year=year}
  }
  let hero=rects.slice().sort((a,b)=>b[2]*b[3]-a[2]*a[3])[0]||[0,0,w,h];
- return (c,t,beats)=>{
+ const render=(c,t,beats)=>{
   if(t>=.98){c.drawImage(mode===7?alt:final,0,0);return}
   c.save();
   if(mode===3){
@@ -87,44 +103,86 @@ function frames(out){
   }
   c.restore()
  }
+ render.release=()=>{for(let a of new Set([base,final,raw,alt]))if(a)a.width=a.height=1};
+ return render
 }
-function movie(record){
+function makeRecorder(stream,quality){
+ let code='42'+['001f','0028','0033'][quality]+(music?',mp4a.40.2':'');
+ let list=['video/mp4;codecs=avc3.'+code,'video/mp4;codecs=avc1.'+code,'video/mp4','video/webm'];
+ if(isAppleTouch)list.unshift('video/mp4');
+ for(let type of list){
+  try{
+   if(!MediaRecorder.isTypeSupported||MediaRecorder.isTypeSupported(type))
+    return new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:[6000000,12000000,34000000][quality]})
+  }catch{}
+ }
+ throw Error('此浏览器没有可用的视频编码器，请换用支持录制的浏览器')
+}
+function movie(record,quality=s.quality,compat=false){
  if(!images.length)return notice('请先导入照片');
  if(s.motion===6&&!music)return notice('请先选择音乐');
- let audio=music?new AudioContext():null;
+ if(working)return;
+ let audio,resume,sound;
+ if(record&&(!window.MediaRecorder||!cv.captureStream))compat=true;
+ if(music){
+  try{audio=new (window.AudioContext||window.webkitAudioContext)();resume=audio.resume();resume.catch(()=>{})}
+  catch{audio?.close();return notice('无法播放音乐，请换用其他浏览器或移除音乐')}
+ }
  return job(record?'正在制作视频，请保持页面在前台':'',async()=>{
- let stream,recorder,source,chunks=[],done,beats=[],tmp;
+ let stream,recorder,source,chunks=[],done,beats=[],tmp,frame,failed=false,interrupted=false;
+ const visibility=()=>{if(document.hidden)interrupted=true};
  try{
-  let edge=record?[1280,1920,3840][s.quality]:896;
+  await loadFonts();
+  let edge=compat?(s.seconds>20||quality<0?720:1280):record?[1280,1920,3840][quality]:896;
+  if(compat)$('work').textContent='生成兼容视频 · MOV · '+edge+' px';
+  document.addEventListener('visibilitychange',visibility);
   size(cv,edge,true);fit();$('marks').replaceChildren();
   tmp=s.follow?cv:canvas(1,1);if(!s.follow)size(tmp,Math.floor(Math.min(cv.width/Math.min(1,outputAspect()),cv.height*Math.max(1,outputAspect()))));
-  let frame=frames(tmp),c=cv.getContext('2d'),tc=tmp.getContext('2d');
-  if(record){
-   if(!window.MediaRecorder||!cv.captureStream)throw Error('此浏览器不支持录制，请使用新版 Chrome 或 Edge');
-   stream=cv.captureStream(24)
-  }
+  frame=frames(tmp);let c=cv.getContext('2d'),tc=tmp.getContext('2d');
+  if(record&&!compat)stream=cv.captureStream(24)
   if(music){
-   await audio.resume();let buf=await audio.decodeAudioData(await music.arrayBuffer()),samples=buf.getChannelData(0),step=Math.round(buf.sampleRate*.02),last=0,energy=[];
+   if(!compat)await within(resume,6000,'无法启动音频，请重试');let buf=await within(audio.decodeAudioData(await music.arrayBuffer()),25000,'音乐读取超时，请更换音乐'),samples=buf.getChannelData(0),step=Math.round(buf.sampleRate*.02),last=0,energy=[];
    for(let i=0;i<s.seconds*.8;i+=.02){let n=0;for(let j=0;j<step;j+=8)n+=Math.abs(samples[(Math.floor(i*buf.sampleRate)+j)%samples.length]);energy.push([i,n-last]);last=n}
    for(let [t] of energy.sort((a,b)=>b[1]-a[1])){if(beats.every(x=>Math.abs(t-x*s.seconds)>.27))beats.push(t/s.seconds);if(beats.length>=s.seconds*2.5)break}beats.sort((a,b)=>a-b);
+   sound=buf;
+   if(!compat){
    source=audio.createBufferSource();source.buffer=buf;source.loop=true;
    if(record){let dst=audio.createMediaStreamDestination();source.connect(dst);stream.addTrack(dst.stream.getAudioTracks()[0])}else source.connect(audio.destination)
+   }
   }
-  if(record){
-   let code='42'+['001f','0028','0033'][s.quality]+(music?',mp4a.40.2':'');let type=['video/mp4;codecs=avc3.'+code,'video/mp4;codecs=avc1.'+code,'video/mp4','video/webm'].find(v=>MediaRecorder.isTypeSupported(v));
-   if(!type)throw Error('当前浏览器无可用编码器');
-   recorder=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:[6000000,12000000,34000000][s.quality]});
+  if(record&&!compat){
+   recorder=makeRecorder(stream,quality);
    recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
-   done=new Promise(ok=>{recorder.onstop=()=>ok(true);recorder.onerror=()=>ok(false)});
+   done=new Promise(ok=>{recorder.onstop=()=>ok(true);recorder.onerror=()=>{failed=true;ok(false)}});
   }
   function tick(t){
    frame(tc,t,beats);if(!s.follow){c.fillStyle='#14171d';c.fillRect(0,0,cv.width,cv.height);c.drawImage(tmp,Math.floor((cv.width-tmp.width)/2),Math.floor((cv.height-tmp.height)/2))}
   }
+  if(compat){
+   const result=await stillMovie(cv,tick,s.seconds,sound);
+   checkpoint();saveResult(result,'拾光_'+s.year+'_'+Date.now()+'.mov');return
+  }
   tick(0);checkpoint();recorder?.start(1000);source?.start();
   let start=performance.now(),t=0;
-  while(t<1){await new Promise(ok=>setTimeout(ok,Math.max(1,1000/24-(performance.now()-start-t*s.seconds*1000))));checkpoint();t=Math.min(1,(performance.now()-start)/1000/s.seconds);tick(t);progress(t)}
-  if(recorder){if(recorder.state==='recording')recorder.stop();if(!await done||!chunks.length)throw Error('录制失败，请降低清晰度');let mime=chunks[0].type||recorder.mimeType;download(new Blob(chunks,{type:mime}),'拾光_'+s.year+(mime.includes('mp4')?'.mp4':'.webm'))}
- }finally{if(recorder?.state==='recording')recorder.stop();stream?.getTracks().forEach(t=>t.stop());await audio?.close();if(tmp&&tmp!==cv)tmp.width=1;update()}
+  while(t<1){await new Promise(ok=>setTimeout(ok,Math.max(1,1000/24-(performance.now()-start-t*s.seconds*1000))));checkpoint();if(interrupted)throw Error('切换应用中断了录制，请保持页面在前台');if(failed||recorder?.state==='inactive')throw Error('录制中断，请降低清晰度重试');t=Math.min(1,(performance.now()-start)/1000/s.seconds);tick(t);progress(t)}
+  if(recorder){
+   if(recorder.state==='recording')recorder.stop();
+   if(!await within(done,15000,'视频编码超时')||!chunks.length)throw Error('录制失败，请降低清晰度');
+   let mime=(chunks[0].type||recorder.mimeType).split(';')[0],blob=new Blob(chunks,{type:mime});
+   checkpoint();
+   saveResult(blob,'拾光_'+s.year+'_'+Date.now()+(mime.includes('mp4')?'.mp4':'.webm'))
+  }
+ }catch(e){
+  if(record)exportFailure(e,()=>movie(true,quality,compat),
+   (compat?quality>=0&&s.seconds<=20:quality>0)?()=>movie(true,compat?-1:quality-1,compat):null,
+   compat?null:()=>movie(true,0,true));
+  else if(!cancelled)notice(e.message||'预览失败')
+ }finally{
+  document.removeEventListener('visibilitychange',visibility);
+  try{if(recorder?.state==='recording')recorder.stop()}catch{}
+  stream?.getTracks().forEach(t=>t.stop());audio?.close().catch(()=>{});frame?.release();
+  if(tmp&&tmp!==cv)tmp.width=1;update()
+ }
  },!record)
 }
 boot();

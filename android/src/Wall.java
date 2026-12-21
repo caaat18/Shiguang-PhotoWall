@@ -16,6 +16,7 @@ class Wall {
  static final String[] TONES={"原图","电影感","日系清新","复古胶片","黑金夜景","低饱和","冷调蓝灰"};
  static final int[] DEFAULT={0xfffb7099,0xffffaa7e,0xfffedc46};
  final ContentResolver cr;
+ final Typography type=new Typography();
  ArrayList<Photo> photos=new ArrayList<>();
  ArrayList<ArrayList<Cell>> plans=new ArrayList<>();
  boolean shuffleReveal=true,follow=true;
@@ -303,6 +304,7 @@ class Wall {
   box.inset(d,d);return box;
  }
  Path digits(int w,int h){
+  if(overlay()&&type.custom())return type.titlePath(this,w,h);
   Path path=new Path();
   for(Zone z:zones())if(z.inner){Path bit=new Path();bit.addRect(z.left*w/W,z.top*h/H,z.right*w/W,z.bottom*h/H,Path.Direction.CW);path.op(bit,Path.Op.UNION);}
   return path;
@@ -329,7 +331,10 @@ class Wall {
    p.setShader(grad(w,h,false,palette(0)));cv.drawPath(path,p);p.setShader(null);
   }
   for(Cell c:cells)paintPhoto(cv,c,rect(c,w,h),full);
-  if(!hide&&layout!=7)drawYear(out,path,w,h,empty);
+  if(layout!=7){
+   if(!hide||!overlay())drawYear(cv,out,path,w,h,empty);
+   if(!hide)type.drawSign(cv,path,w,h);
+  }
   if(footer){
    p.setStyle(Paint.Style.FILL);p.setColor(0xff161b24);cv.drawRect(0,h,w,height,p);
    p.setColor(Color.WHITE);p.setTextSize(w*.021f);p.setFakeBoldText(true);
@@ -341,8 +346,21 @@ class Wall {
   }
   return out;
  }
- void drawYear(Bitmap out,Path path,int w,int h,boolean empty){
-  Canvas cv=new Canvas(out);int height=out.getHeight();Paint p=new Paint(3);
+ void annotations(Canvas cv,Bitmap out,Path path,int w,int h){
+  if(layout==7)return;
+  if(overlay())drawYear(cv,out,path,w,h,false);
+  type.drawSign(cv,path,w,h);
+ }
+ void drawYear(Canvas cv,Bitmap out,Path path,int w,int h,boolean empty){
+  int height=out.getHeight();Paint p=new Paint(3);
+  RectF area=Typography.bounds(path);
+  if(area.isEmpty())return;
+  boolean blend=type.opacity<100&&(empty||layout==0||layout==6);
+  if(blend){
+   if(type.opacity==0)return;
+   float pad=w*.05f;
+   cv.saveLayerAlpha(area.left-pad,area.top-pad,area.right+pad,area.bottom+pad,Math.round(type.opacity*2.55f));
+  }
   if(layout==0||layout==6||empty){
    if(stroke>0){
     p.setColor(ink);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2*Math.max(1,w*stroke/1000f));
@@ -354,7 +372,7 @@ class Wall {
     int d=pair[style-3],l=high[style-3];cols=new int[]{d,l,Color.WHITE,l,d,l,Color.WHITE,l};
    }
    if(style==10){cols=new int[]{colors[0],colors[1],colors[2],colors[1],colors[0]};}
-   if(style==11)p.setColor(solid);else p.setShader(grad(w,h,false,cols));
+   if(style==11)p.setColor(solid);else p.setShader(new LinearGradient(area.left,area.top,horizontal?area.right:area.left,horizontal?area.top:area.bottom,cols,null,Shader.TileMode.CLAMP));
    if(style==6||style==7)p.setShadowLayer(w/110f,style==7?w/200f:0,style==7?w/150f:0,style==7?0xff000000:colors[1]);
    if(style==1||style==2||style==9){
     cv.save();cv.clipPath(path);
@@ -362,7 +380,7 @@ class Wall {
     p.setAlpha(style==1?176:style==2?126:55);
    }
    cv.drawPath(path,p);p.setShader(null);p.clearShadowLayer();p.setAlpha(255);
-   if(style==8){Random rnd=new Random(26);cv.save();cv.clipPath(path);p.setStrokeWidth(Math.max(1,w/1400f));for(int j=0;j<62000;j++){p.setColor(j%2==0?0x44ffffff:0x44000000);cv.drawPoint(rnd.nextFloat()*w,h*(.29f+rnd.nextFloat()*.42f),p);}cv.restore();}
+   if(style==8){Random rnd=new Random(26);cv.save();cv.clipPath(path);p.setStrokeWidth(Math.max(1,w/1400f));for(int j=0;j<62000;j++){p.setColor(j%2==0?0x44ffffff:0x44000000);cv.drawPoint(area.left+area.width()*rnd.nextFloat(),area.top+area.height()*rnd.nextFloat(),p);}cv.restore();}
    if(style==2){cv.save();cv.clipPath(path);p.setShader(new LinearGradient(0,h*.3f,w*.14f,h*.68f,new int[]{0x88ffffff,0x00777777,0x77ffffff,0x201b3954},null,Shader.TileMode.MIRROR));cv.drawPath(path,p);p.setShader(null);cv.restore();}
    if(style==6){p.setColor(0xdd0a0f21);cv.drawPath(path,p);}
    if(style==1||style==2||style==6||style==7||style==9){p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(w/(style==6?350f:660f));p.setColor(0xdbffffff);cv.drawPath(path,p);}
@@ -370,6 +388,7 @@ class Wall {
    if(layout>=4){cv.save();cv.clipOutPath(path);cv.drawColor(layout==4?0x79061020:0x30000910);cv.restore();}
    p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(Math.max(1,w/550f));p.setColor(0xcbffffff);cv.drawPath(path,p);
   }
+  if(blend)cv.restore();
  }
  String period(){
   long start=Long.MAX_VALUE,end=0;for(Photo p:photos)if(p.date>0){start=Math.min(start,p.date);end=Math.max(end,p.date);}
@@ -378,6 +397,7 @@ class Wall {
  }
  JSONObject save()throws Exception{
   JSONObject o=new JSONObject();o.put("settings",new JSONArray(new int[]{year,layout,mode,style,tone,power,stretch,gap,bg,choice,seed}));
+  o.put("typography",type.save());
   o.put("embedded",true);o.put("board",new JSONArray(new int[]{canvas,cw,ch,pattern,lines,size,dx,dy,stroke,ink,solid}));
   o.put("hero",hero);o.put("follow",follow);o.put("adaptive",adaptive);
   o.put("sides",sides);o.put("shuffleReveal",shuffleReveal);
@@ -389,6 +409,7 @@ class Wall {
  }
  static Wall load(ContentResolver cr,JSONObject o,Map<String,Photo> cache)throws Exception{
   Wall w=new Wall(cr);JSONArray a=o.getJSONArray("settings");
+  w.type.load(cr,o.optJSONObject("typography"));
   JSONArray b=o.optJSONArray("board");
   if(b==null){w.canvas=0;w.follow=false;}
   else{

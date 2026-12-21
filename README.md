@@ -4,17 +4,21 @@
 
 ## 下载
 
-**[下载离线网页版（单个 HTML，约 1.2 MB）](https://github.com/caaat18/Shiguang-PhotoWall/releases/latest/download/Shiguang-PhotoWall-Web.html)**
+**[下载离线网页版（单个 HTML，约 18 MB）](https://github.com/caaat18/Shiguang-PhotoWall/releases/latest/download/Shiguang-PhotoWall-Web.html)**
 
 下载后用新版 Chrome 或 Edge 打开，无需安装或联网。Windows 已测试，Mac 和手机尚未实机验证，iPhone 文件预览可能无法运行。网页视频格式取决于浏览器。保存的 .sgweb 工程包含原图，分享软件只需发送 HTML。
 
 **[下载 Android 8.0 及以上版本（APK）](https://github.com/caaat18/Shiguang-PhotoWall/releases/latest/download/Shiguang-PhotoWall-Android.apk)**　·　[手机使用说明](android/README.md)
 
-**[下载 Windows x64 免安装版（ZIP，约 124 MB）](https://github.com/caaat18/Shiguang-PhotoWall/releases/latest/download/Shiguang-PhotoWall-Windows-x64.zip)**　·　[查看所有版本](https://github.com/caaat18/Shiguang-PhotoWall/releases)
+**[下载 Windows x64 免安装版（ZIP）](https://github.com/caaat18/Shiguang-PhotoWall/releases/latest/download/Shiguang-PhotoWall-Windows-x64.zip)**　·　[查看所有版本](https://github.com/caaat18/Shiguang-PhotoWall/releases)
 
 解压整个压缩包，双击 `拾光照片墙.exe` 即可运行，无需安装 Python。GitHub 自动生成的 Source code 压缩包仅供开发者使用。
 
 ## 使用
+
+手动切换到「满版拼图 · 叠加年份」时默认显示模板数字。在「文字」里输入自定义标题，或改用马善政书法、站酷快乐、龙藏手写。标题和署名可独立调整字体、颜色和不透明度。竖排和双行年份可调上下、左右留白。
+
+Windows 保存后可打开所在文件夹。Android 10 及以上优先写入系统相册。iPhone 网页版生成后，点「存入相册 / 分享」，再选择「存储图像」或「存储视频」。若系统未提供保存选项，请点「下载」。详见[网页使用说明](web/使用说明.txt)。
 
 两侧间距按单侧占画布宽度的比例设置，范围 2%～12%，新工程默认 8%。选择 4% 可恢复原模板间距。调整间距会重新排版。
 
@@ -50,7 +54,7 @@ py -3.12 -m venv .venv
 
 排版测试使用临时生成的四角标记图片，覆盖全部 15 种模式。自检会读取 WebP，生成一张 JPG 和一段短视频，并检查城市数据库。测试素材会自动清理。
 
-单文件程序生成在 `dist/拾光照片墙.exe`。分享时将它与 `使用说明.txt`、`THIRD_PARTY_NOTICES.txt` 放入同一个目录。可执行文件和构建缓存已在 `.gitignore` 中排除。
+单文件程序生成在 `dist/拾光照片墙.exe`。分享时将它与 `使用说明.txt`、`THIRD_PARTY_NOTICES.txt`、`fonts/` 中的三份字体许可 放入同一个目录。可执行文件和构建缓存已在 `.gitignore` 中排除。
 
 ## 代码结构
 
@@ -66,5 +70,7 @@ py -3.12 -m venv .venv
 | `cities.json` | 离线城市名称与经纬度 |
 
 ## 第三方组件
+
+三套内置中文字体按 SIL Open Font License 1.1 分发。详见[字体来源和许可证](fonts/README.md)。
 
 城市数据由 [GeoNames](https://www.geonames.org/) 提供，使用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 许可。项目通过 geonamescache 提取了城市名称、经纬度和部分中文别名。详见 [第三方声明](THIRD_PARTY_NOTICES.txt)。

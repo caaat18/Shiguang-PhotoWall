@@ -7,13 +7,14 @@ function box(z,w,h){
  let x=Math.round(z.x*w),y=Math.round(z.y*h);
  return [x,y,Math.round(z.r*w)-x,Math.round(z.b*h)-y]
 }
+const edgeCanvas=canvas(28,28);
 function photo(c,im,w,h,edit=[1,.5,.5]){
  if(w<=0||h<=0)return;
  edit=edit.map((v,i)=>clamp(v,i?0:.5,1));let r=im.width/im.height,q=clamp(w/h,r*(1-s.stretch/100),r*(1+s.stretch/100));
  if(r>1)q=Math.max(1,q);if(r<1)q=Math.min(1,q);
  let tw=Math.max(1,Math.round(Math.min(w,h*q)*edit[0])),th=Math.max(1,Math.round(Math.min(h,w/q)*edit[0])),x=Math.round((w-tw)*edit[1]),y=Math.round((h-th)*edit[2]);
  if((w!==tw||h!==th)&&s.extend){
-  let small=canvas(28,28),ctx=small.getContext('2d');ctx.drawImage(im,0,0,28,28);
+  let small=edgeCanvas,ctx=small.getContext('2d');ctx.drawImage(im,0,0,28,28);
   for(let [src,left,width] of [[0,0,x],[27,x+tw,w-tw-x]])if(width>0)c.drawImage(small,src,0,1,28,left,y,width,th);
   for(let [src,top,height] of [[0,0,y],[27,y+th,h-y-th]])if(height>0){
    c.drawImage(small,0,src,28,1,x,top,tw,height);
@@ -33,7 +34,7 @@ function letters(w,h,year=s.year){
  let x=Math.min(...rects.map(a=>a[0])),y=Math.min(...rects.map(a=>a[1])),r=Math.max(...rects.map(a=>a[0]+a[2])),b=Math.max(...rects.map(a=>a[1]+a[3]));
  return {rects,path,x,y,r,b}
 }
-function textLayer(c,w,h,year=s.year){
+function digitLayer(c,w,h,year=s.year){
  if(s.layout===7)return;
  let {rects,path,x,y,r,b}=letters(w,h,year),k=s.style,radius=Math.max(1,w/300),cols=colors();c.save();
  if(cols.join()==='#fb7099,#ffaa7e,#fedc46')cols=['#fb7099','#fd8c8d','#ffaa7e','#ffc566','#fedc46'];
@@ -50,7 +51,7 @@ function textLayer(c,w,h,year=s.year){
  if(s.stroke)border(s.ink,Math.max(1,Math.round(w*s.stroke/1000)))
  if([1,2,9].includes(k)){
   let blur=canvas(64,40);blur.getContext('2d').drawImage(c.canvas,0,0,64,40);
-  c.save();c.clip(path);c.drawImage(blur,0,0,w,h);c.restore();c.globalAlpha=k===1?.58:k===2?.39:.21
+  c.save();c.clip(path);c.drawImage(blur,0,0,w,h);blur.width=1;c.restore();c.globalAlpha*=k===1?.58:k===2?.39:.21
  }
  if(k===6||k===7){c.shadowColor=k===6?s.c2:'#090c14';c.shadowBlur=radius*(k===6?6:2);if(k===7)c.shadowOffsetX=c.shadowOffsetY=radius*3}
  c.fillStyle=k===11?s.solid:gradient(c,x,y,r,b,cols);c.fill(path);c.restore();
@@ -64,7 +65,7 @@ function textLayer(c,w,h,year=s.year){
    dest[j*720+i]=src[Math.floor(511*clamp(t,0,1))]
   }
   f.putImageData(p,0,0);
-  c.drawImage(field,x,y,r-x,b-y)
+  c.drawImage(field,x,y,r-x,b-y);field.width=1
  }
  if(k===8){
   let grain=canvas(180,180),p=grain.getContext('2d'),data=p.createImageData(180,180),seed=26;
@@ -110,7 +111,7 @@ function draw(canvas,plan,show=true,year=s.year){
  let c=startFrame(canvas,plan);
  for(let z of plan){
   let p=images[z.id],gray=s.layout===5&&!z.inside,key=[s.tone,s.strength,gray].join();
-  if(p.key!==key){p.processed=tone(p.img,gray);p.key=key}
+  if(p.key!==key){if(p.processed&&p.processed!==p.img)p.processed.width=1;p.processed=tone(p.img,gray);p.key=key}
   cell(c,z,p.processed)
  }finish(c,year,show)
 }
@@ -122,9 +123,13 @@ async function full(canvas,plan){
  }finally{if(cover&&cover!==old)cover.img.width=1;cover=old}
  for(let [i,z] of plan.entries()){
   checkpoint();let p=images[z.id],edge=Math.max(1,Math.ceil(Math.max((z.r-z.x)*w,(z.b-z.y)*h)*1.25));
-  let im=edge<=Math.max(p.img.width,p.img.height)?p.img:await scaled(p.file,edge),adj=tone(im,s.layout===5&&!z.inside);
-  cell(c,z,adj);if(adj!==im)adj.width=1;if(im!==p.img)im.width=1;progress((i+1)/plan.length);
+  let im,adj;
+  try{
+   im=edge<=Math.max(p.img.width,p.img.height)?p.img:await scaled(p.file,isAppleTouch?Math.min(edge,4096):edge);
+   adj=tone(im,s.layout===5&&!z.inside);cell(c,z,adj)
+  }catch(e){throw Error('无法绘制「'+p.file.name+'」，请检查原图是否仍可读，或降低分辨率。')}
+  finally{if(adj&&adj!==im)adj.width=1;if(im&&im!==p.img)im.width=1}
+  progress((i+1)/plan.length);
   if(i%8===0)await pause()
  }finish(c)
 }
-

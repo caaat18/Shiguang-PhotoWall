@@ -1,6 +1,6 @@
 'use strict';
 const $=id=>document.getElementById(id),cv=$('wall'),msg=t=>$('status').textContent=t;
-const defaults={autoPage:true,year:2026,aspect:0,rw:3,rh:2,layout:0,pattern:0,sort:0,repeat:false,gap:0,stretch:20,margin:8,size:100,x:0,y:0,lines:0,material:0,c1:'#fb7099',c2:'#ffaa7e',c3:'#fedc46',stroke:0,ink:'#ffffff',bg:'#ffffff',tone:0,hero:0,seed:27,plan:0,edge:3840,format:0,motion:0,seconds:8,solid:'#94efcf',style:0,strength:55,extend:true,footer:false,caption:'',follow:true,portrait:false,quality:1,jpeg:95,random:true,regions:{},sizePreset:1};
+const defaults={autoPage:true,title:'',titleFont:0,opacity:100,signature:'',signEnabled:false,signFont:1,signOpacity:100,signSize:5,signX:0,signY:0,signFill:0,signColor:'#ffffff',signEnd:'#94efcf',verticalMargin:-1,topMargin:-1,year:2026,aspect:0,rw:3,rh:2,layout:0,pattern:0,sort:0,repeat:false,gap:0,stretch:20,margin:8,size:100,x:0,y:0,lines:0,material:0,c1:'#fb7099',c2:'#ffaa7e',c3:'#fedc46',stroke:0,ink:'#ffffff',bg:'#ffffff',tone:0,hero:0,seed:27,plan:0,edge:3840,format:0,motion:0,seconds:8,solid:'#94efcf',style:0,strength:55,extend:true,footer:false,caption:'',follow:true,portrait:false,quality:1,jpeg:95,random:true,regions:{},sizePreset:1};
 let s=structuredClone(defaults),images=[],cover=null,tab=0,selected=-1,plans=[],past=[],future=[],music=null,db;
 const layouts=['数字外拼图','数字内 · 纯色底','数字内 · 渐变底','数字内 · 主照片','内外双拼图','内彩外黑白','满版拼图 · 叠加年份','满版拼图 · 无文字'];
 const effects=['照片汇聚','时间回溯','数字揭晓','镜头拉远','多米诺翻转','色彩点亮','音乐卡点','年份跨越','渐显','飞入','翻转','缩放','波浪','旋入'];
@@ -36,12 +36,18 @@ function aspect(){
  if(!images.length||images.length>32)return 6938/3800;
  return clamp(bands(images.map((_,i)=>i),clamp(1.22*Math.exp(.65*sum(images.map(i=>Math.log(i.r)))/images.length),.65,1.8)).natural,.25,4)
 }
-function zones(year=s.year){
+function titleBounds(){
  let a=bodyAspect(),cols=[4,2,1][s.lines],rows=4/cols,widths=[1075,1072,1075,1075],start=Math.round(6938*s.margin/100),
  starts=s.margin===4?[274,2047,3819,5588]:widths.map((_,i)=>start+sum(widths.slice(0,i))+Math.round((6938-2*start-sum(widths))*i/3)),
  legacy=Math.abs(a-6938/3800)<1e-8&&cols===4&&!s.x&&!s.y&&s.size===100,
  space=(6938-2*starts[0]-sum(widths))/3225,unit=1565/1075,bw=cols+(cols-1)*space,bh=rows*unit+(rows-1)*.36,
- u=Math.min(.97/bw,.96/a/bh,Math.min((1-s.margin*.02)/bw,(rows===1?.66:.84)/a/bh)*s.size/100),v=u*a,
+ scale=Math.min(.97/bw,.96/a/bh,Math.min((1-s.margin*.02)/bw,(rows===1?.66:.84)/a/bh)*s.size/100),
+ u=rows>1&&s.verticalMargin>=0?(1-s.verticalMargin/50)/bw:scale,
+ v=rows>1&&s.topMargin>=0?(1-s.topMargin/50)/bh:scale*a;
+ return {a,cols,rows,widths,starts,legacy,space,unit,bw,bh,u,v,width:bw*u,height:bh*v}
+}
+function zones(year=s.year){
+ let {a,cols,rows,widths,starts,legacy,space,unit,bw,bh,u,v}=titleBounds(),
  left=(1-u*bw)*(.5+s.x/200),top=(1-v*bh)*(.5+s.y/200),out=[],prev=0;
  function add(x,y,r,b,inside=false,digit){if(r-x>1e-8&&b-y>1e-8)out.push({x,y,r,b,inside,digit})}
  for(let j=0;j<rows;j++){
@@ -218,4 +224,3 @@ function arrange(index,old){
  }
  return featured.concat(result)
 }
-

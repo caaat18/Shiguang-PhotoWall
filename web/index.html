@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1,viewport-fit=cover"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src blob: data:; media-src blob: data:; connect-src 'none'; base-uri 'none'"><!-- Offline city names and coordinates derived from GeoNames via geonamescache 3.0.2, filtered with Chinese aliases. https://www.geonames.org/ CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ --><title>拾光照片墙</title>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1,viewport-fit=cover"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:; img-src blob: data:; media-src blob: data:; connect-src 'none'; base-uri 'none'"><!-- Offline city names and coordinates derived from GeoNames via geonamescache 3.0.2, filtered with Chinese aliases. https://www.geonames.org/ CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ --><title>拾光照片墙</title>
 <style>
 *{box-sizing:border-box}body{--bg:#121519;--card:#1f2329;--button:#2a2f37;--line:#343a43;--text:#f5f6f9;--dim:#adb7c4;--accent:#a0ecd5;--edge:#50c8a3;--hover:#363e49;margin:0;background:var(--bg);color:var(--text);font:14px/1.45 "Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 body.light{--bg:#edf1f4;--card:white;--button:#eef1f5;--text:#19222c;--dim:#596775;--line:#dbe1e6;--accent:#87e2c5;--edge:#1ca47f;--hover:#dce6eb}
@@ -24,12 +24,24 @@ dialog{border:1px solid var(--line);border-radius:15px;width:min(92vw,460px);max
 @media(max-width:970px){.desk{display:none}.compact{display:inline-block}aside{padding:10px}main{grid-template-columns:minmax(0,1fr) 292px}section{padding:10px}footer button{height:74px;gap:3px}}
 @media(max-width:740px){header{padding:8px;gap:5px}.logo{font-size:16px;gap:5px}.mark i{width:8px;height:8px}button,.btn,select,input{padding:8px;font-size:13px}.bar{gap:6px}.bar b{font-size:13px}.bar button{padding:6px 8px}main{grid-template-columns:100%;grid-template-rows:51% 49%}section{gap:5px;padding:6px 9px}aside{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;padding:6px 10px;gap:3px}#fixed{grid-template-columns:1fr 1.3fr;gap:7px}#fixed .row{gap:5px;font-size:12px}#fixed input[type=number]{width:69px}#fixed select{max-width:70%}#tools{padding-top:5px;gap:7px}nav button{padding:7px}.actions{grid-template-columns:1.5fr 1fr;gap:6px}footer button{height:45px;font-size:12px;gap:6px;padding:3px}footer canvas{max-width:54%}.mobileHide{display:none}input[type=text],input[type=number]{font-size:16px}#status{font-size:11px}.row{min-height:34px}#tools select{max-width:66%}}
 @media(max-height:510px) and (orientation:landscape){main{grid-template-columns:minmax(0,1fr) 290px;grid-template-rows:100%}aside{overflow:auto;display:block}#tools{overflow:visible}footer button{height:40px}header{padding:5px}section{gap:3px}}
+
+/*FONTS*/
+body{color-scheme:dark}body.light{color-scheme:light}
+select{-webkit-appearance:none;appearance:none;color:var(--text);padding-right:26px!important;background-color:var(--button);background-image:linear-gradient(45deg,transparent 50%,var(--dim) 50%),linear-gradient(135deg,var(--dim) 50%,transparent 50%);background-position:calc(100% - 13px) 52%,calc(100% - 8px) 52%;background-size:5px 5px;background-repeat:no-repeat}
+dialog:focus{outline:none}.resultPreview{-webkit-touch-callout:default}
+
+.filename{overflow-wrap:anywhere;font-size:14px;font-weight:600}
+.resultPreview{background:#111;width:100%;height:auto;max-height:32vh;object-fit:contain;margin:12px auto;display:block}
+dialog p{color:var(--dim);font-size:14px}
+#recent{padding:3px 6px;background:none;color:var(--edge);font-size:12px}
+input[type=text]{max-width:75%}.unit input::placeholder{font-size:11px}
+@media(max-width:740px){#tools{padding-bottom:30px}dialog{padding:16px}#tools .row>span{font-size:13px}#tools .row input[type=text]{max-width:66%}}
 </style></head>
-<body><header><div class="logo"><span class="mark"><i></i><i></i><i></i><i></i></span>拾光照片墙</div>
+<body><noscript style="padding:16px">此处只能预览文件。请用允许运行本地网页脚本的浏览器打开拾光照片墙。</noscript><header><div class="logo"><span class="mark"><i></i><i></i><i></i><i></i></span>拾光照片墙</div>
 <button class="desk" id="new">新建</button><button class="desk" id="open">打开工程</button><button class="desk" id="save">保存工程</button><button id="undo">撤销</button><button id="redo" class="mobileHide">重做</button><button class="desk" id="theme">浅色</button><button class="compact" id="more">•••</button><button class="primary" id="export">导出图片 ↗</button></header>
 <main><section><div class="bar"><b id="count">0 张照片</b><button id="import" class="primary">＋ 导入照片</button><button class="mobileHide" id="dir">导入文件夹</button><span class="spacer"></span><button id="minus">−</button><button id="zoom">100%</button><button id="plus">＋</button></div>
 <div id="stage"><div id="scene"><canvas id="wall"></canvas><div id="marks"></div></div></div>
-<div class="bar"><span id="status"></span><small class="desk">滚轮缩放　·　Ctrl 拖动画布</small></div><footer id="plans"></footer></section>
+<div class="bar"><span id="status"></span><button id="recent" hidden>上次导出</button><small class="desk">滚轮缩放　·　Ctrl 拖动画布</small></div><footer id="plans"></footer></section>
 <aside><div id="fixed"></div><nav id="nav"></nav><div id="tools"></div><div class="actions"><button class="primary" id="shuffle">重新生成三套方案</button><button id="manage">管理照片</button></div></aside></main>
 <input type="file" multiple accept="image/*" hidden id="photos"><input type="file" webkitdirectory multiple hidden id="folder"><input type="file" accept="image/*" hidden id="single"><input type="file" accept="audio/*" hidden id="music"><input type="file" accept=".sgweb,.sgwall,.json" hidden id="project">
 <dialog id="dialog"></dialog><div id="busy" hidden><div><span id="work"></span><progress max="1" id="progress"></progress><button id="stop">取消</button></div></div><div id="notice" hidden></div>

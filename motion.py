@@ -32,6 +32,7 @@ def frame_source(state,plan,meta,width,height,beats,full):
     w=min(width,round(height*ratio))
     moving=mode in (0,1,4,6) or mode>=8
     overlay=state['layout'] in (0,6) and full_page(state,len(plan)) and (moving or mode==2)
+    if moving and (state['layout']==0 or state.get('signEnabled')):overlay=True
     source=dict(state,_hide=True) if overlay else state
     pic=render(source,plan,meta,w,full)
     if pic.height>height:
@@ -40,10 +41,8 @@ def frame_source(state,plan,meta,width,height,beats,full):
     rects=[(round(l*w/W),round(t*h/H),round(r*w/W),round(b*h/H)) for l,t,r,b in shape(state)[1]]
     if overlay:
         raw=pic
-        pic=surface(raw.copy(),state,rects)
-        mask=Image.new('L',pic.size)
-        pen=max(1,round(w*state['stroke']/1000)) if state['stroke'] else 0
-        for x,y,r,b in rects:ImageDraw.Draw(mask).rectangle((x-pen,y-pen,r+pen-1,b+pen-1),255)
+        layers=text_layers(raw,state,rects,h)
+        pic=apply_layers(raw.copy(),layers)
     else:raw=pic
     ox=(width-w)//2;oy=(height-pic.height)//2
     bg=ImageOps.fit(pic.resize((90,50)).filter(ImageFilter.GaussianBlur(7)),(width,height))
@@ -141,7 +140,7 @@ def frame_source(state,plan,meta,width,height,beats,full):
                         x+=(tile.width-a)//2;tile=tile.resize((a,tile.height))
                     else:tile=Image.blend(base.crop((x,y,r,b)),tile,u)
                 local.paste(tile,(x,y),tile if tile.mode=='RGBA' else None)
-            if overlay:local.paste(pic,(0,0),mask)
+            if overlay:apply_layers(local,layers)
         out=bg.copy();out.paste(local,(ox,oy));return out
     return frame
 
@@ -159,8 +158,7 @@ def encode(state,plan,meta,path,progress=None):
     w,h=video_size(state)
     audio,beats=soundtrack(state.get('music'),duration)
     make=frame_source(state,plan,meta,w,h,beats,True)
-    temp=Path(str(path)+'.part')
-    try:
+    with pending_export(path) as temp:
         with av.open(str(temp),'w',format='mp4') as file:
             vs=file.add_stream('libx264',rate=fps);vs.width=w;vs.height=h;vs.pix_fmt='yuv420p'
             vs.options={'crf':'17','preset':'veryfast','threads':'6'}
@@ -179,6 +177,4 @@ def encode(state,plan,meta,path,progress=None):
             for packet in vs.encode():file.mux(packet)
             if audio is not None:
                 for packet in stream.encode():file.mux(packet)
-        temp.replace(path)
-    finally:temp.unlink(missing_ok=True)
     return path

@@ -39,7 +39,9 @@ class Job(QThread):
     done=Signal(object,str)
     def run(self):
         try:self.done.emit(self.fn(),'')
-        except Exception as e:self.done.emit(None,str(e))
+        except MemoryError:self.done.emit(None,'内存不足，请降低导出尺寸或视频清晰度后重试。')
+        except PermissionError as e:self.done.emit(None,'文件被占用或目录不可写，请关闭正在使用该文件的程序，或另选保存目录。\n'+str(e))
+        except Exception as e:self.done.emit(None,str(e) or type(e).__name__)
 
 class View(QGraphicsView):
     def __init__(self,w):
@@ -118,7 +120,10 @@ class Window(QMainWindow):
         row(center,self.count,button('＋  导入照片',self.add,'primary'),button('导入文件夹',self.folder),None,button('－',lambda:self.view.change(1/1.25)),self.percent,button('＋',lambda:self.view.change(1.25)))
         self.view=View(self);center.addWidget(self.view,1)
         self.status=label('');self.progress.connect(lambda n:self.status.setText(f'正在制作视频  {n}%'));self.status.setMinimumWidth(285);self.status.setWordWrap(True)
-        row(center,self.status,None,label('滚轮缩放   ·   Ctrl 拖动画布'))
+        self.exportFolder=button('打开文件夹',self.revealExport);self.exportFolder.hide()
+        self.destinations={}
+        self.lastFolder=None
+        row(center,self.status,None,self.exportFolder,label('滚轮缩放   ·   Ctrl 拖动画布'))
         self.cards=[]
         cards=layout(None,True,space=12);center.addLayout(cards)
         for j in range(3):
@@ -174,19 +179,66 @@ class Window(QMainWindow):
         row(controls,'背景颜色',None,self.bg)
         controls.addStretch()
         controls=page('文字')
+        self.textTab=combo(['主标题','署名']);controls.addWidget(self.textTab)
+        self.headingPane=QWidget();self.signPane=QWidget()
+        controls.addWidget(self.headingPane);controls.addWidget(self.signPane);controls.addStretch()
+        self.textTab.currentIndexChanged.connect(self.changeTextPanel)
+        self.changeTextPanel(0)
+        controls=layout(self.headingPane,space=8)
+        self.titleEdit=QLineEdit();self.titleEdit.setMaxLength(60)
+        self.titleEdit.setPlaceholderText('自定义标题 · 留空用年份')
+        self.titleEdit.setToolTip('输入自定义标题或选择字体时，自动切换满版叠加。')
+        self.titleEdit.editingFinished.connect(self.changeTitle)
+        controls.addWidget(self.titleEdit)
+        self.titleFace=combo(fonts)
+        self.titleFace.activated.connect(lambda i:self.changeFont('title',i))
+        row(controls,'字体',None,self.titleFace)
         selector('lines',['单行  2026','双行  20 / 26','竖排'],'格式')
         self.numbers={}
-        for key,title,lo,hi,unit in [('size','大小',15,150,' %'),('dx','水平位置',-100,100,' %'),('dy','垂直位置',-100,100,' %'),('stroke','描边',0,12,' ‰')]:
-            c=spin(lo,hi,options[key],unit)
-            c.setKeyboardTracking(False);self.numbers[key]=c
-            c.valueChanged.connect(lambda v,k=key:self.setting(k,v,k!='stroke'))
+        def number(k,title,lo,hi,unit=' %'):
+            c=spin(lo,hi,options[k],unit);self.numbers[k]=c
+            c.setKeyboardTracking(False)
+            c.valueChanged.connect(lambda v:self.setting(k,v,k in ('size','dx','dy','verticalMargin','topMargin')))
             row(controls,title,None,c)
+            return c
+        number('opacity','不透明度',0,100)
+        number('size','大小',15,150)
+        self.margins=QWidget();controls.addWidget(self.margins)
+        titleControls=controls;controls=layout(self.margins,space=8)
+        for k,name in [('verticalMargin','左右留白'),('topMargin','上下留白')]:
+            margin=number(k,name,-1,47)
+            margin.setSpecialValueText('自动')
+            margin.setToolTip('以画布边长为基准，手动留白优先于大小。设为 -1 恢复自动。')
+        self.autoMargin=button('恢复自动留白',self.resetMargins)
+        controls.addWidget(self.autoMargin)
+        controls=titleControls
+        number('dx','水平位置',-100,100)
+        number('dy','垂直位置',-100,100)
+        number('stroke','描边',0,12,' ‰')
         self.ink=button('',lambda:self.chooseColor('ink'));self.ink.setFixedWidth(86)
         row(controls,'描边颜色',None,self.ink)
-        selector('style',styles,'数字材质')
+        selector('style',styles,'文字材质')
         self.solid=button('选择纯色',lambda:self.chooseColor('solid'))
         controls.addWidget(self.solid)
-        controls.addStretch()
+        self.editGradient=button('设置渐变色',lambda:self.tabs.setCurrentIndex(2))
+        controls.addWidget(self.editGradient)
+        controls=layout(self.signPane,space=8)
+        self.signEnabled=QCheckBox('显示署名');controls.addWidget(self.signEnabled)
+        self.signEnabled.clicked.connect(lambda flag:self.setting('signEnabled',flag))
+        self.signEdit=QLineEdit();self.signEdit.setPlaceholderText('在标题下方添加署名')
+        self.signEdit.setMaxLength(60);self.signEdit.editingFinished.connect(self.changeSignature)
+        controls.addWidget(self.signEdit)
+        self.signFace=combo(['默认']+fonts[1:])
+        self.signFace.activated.connect(lambda i:self.changeFont('sign',i))
+        row(controls,'字体',None,self.signFace)
+        number('signSize','大小',1,35)
+        number('signOpacity','不透明度',0,100)
+        number('signX','水平偏移',-100,100)
+        number('signY','垂直偏移',-100,100)
+        selector('signFill',['纯色','水平渐变','垂直渐变'],'填充')
+        self.signColor=button('',lambda:self.chooseColor('signColor'))
+        self.signEnd=button('',lambda:self.chooseColor('signEnd'))
+        row(controls,'颜色',self.signColor,self.signEnd)
         controls=page('样式')
         selector('direction',['从上到下','从左到右'],'渐变方向')
         row(controls,'渐变色',None,button('原色',lambda:self.setting('colors',default[:])))
@@ -237,6 +289,57 @@ class Window(QMainWindow):
             QShortcut(QKeySequence(seq),self,activated=fn)
         self.styleUI();self.refresh(False)
         if self.auto.exists():QTimer.singleShot(0,lambda:self.load(self.auto))
+    def resetMargins(self):
+        s=self.state
+        regen=not full_page(s,len(s['paths']))
+        if regen and not self.unlockOK():return
+        self.remember();s.update(verticalMargin=-1,topMargin=-1)
+        if regen:self.generate()
+        self.refresh()
+    def changeTextPanel(self,i):
+        self.headingPane.setVisible(i==0);self.signPane.setVisible(i==1)
+    def changeTitle(self):
+        text=self.titleEdit.text().strip()
+        old=self.state['title'] if self.state['layout']==6 else ''
+        if text!=old:
+            previous=self.state['titleFont'] if self.state['layout']==6 else 0
+            face=(previous or 1) if text else 0
+            self.applyTitle(title=text,titleFont=face)
+    def applyTitle(self,**values):
+        s=self.state
+        if s['layout']!=6 and not full_page(s,len(s['paths'])):
+            if not self.unlockOK():return self.refresh(False)
+            regen=True
+        else:regen=False
+        self.remember()
+        if s['layout']!=6:s['title']='';s['titleFont']=0
+        s.update(layout=6,**values)
+        if regen:self.generate()
+        self.refresh()
+    def changeSignature(self):
+        text=self.signEdit.text().strip()
+        if text==self.state['signature']:return
+        self.remember();self.state.update(signature=text,signEnabled=bool(text));self.refresh()
+    def changeFont(self,prefix,which):
+        values={prefix+'Font':which}
+        if which==6:
+            p=QFileDialog.getOpenFileName(self,'选择字体','','字体 (*.ttf *.otf *.ttc)')[0]
+            if not p:return self.refresh(False,False)
+            try:ImageFont.truetype(p,48)
+            except Exception:
+                self.message('无法读取字体，请选择其他 TTF 或 OTF 文件。')
+                return self.refresh(False,False)
+            values[prefix+'FontPath']=p
+        if prefix=='title':
+            if which==0:
+                if self.state['layout']!=6:return
+                # Template digits always track the year field, even when the
+                # previous custom text happened to be the same four digits.
+                values['title']=''
+                if not self.state['title'] and self.state['titleFont']==0:return
+            self.applyTitle(**values)
+        else:
+            self.remember();self.state.update(**values);self.refresh()
     def switch(self):
         self.dark=not self.dark
         p=self.root/'light'
@@ -307,12 +410,30 @@ class Window(QMainWindow):
         self.coverBtn.setVisible(s['layout']==3)
         overlay=s['layout'] in (0,6)
         self.solid.setVisible(overlay and s['style']==11)
+        self.editGradient.setVisible(overlay and s['style'] not in (3,4,5,11))
         self.solid.setStyleSheet('background:'+s['solid']+';color:'+('#111111' if QColor(s['solid']).lightness()>128 else '#ffffff'))
         self.selectors['pattern'].setEnabled(s['layout'] in (0,6,7))
         self.numbers['stroke'].setEnabled(overlay)
-        self.sides.setEnabled(s['layout']!=7)
-        self.selectors['lines'].setItemText(0,'单行  '+s['year'])
-        self.selectors['lines'].setItemText(1,'双行  '+s['year'][:2]+' / '+s['year'][2:])
+        self.sides.setEnabled(s['layout']!=7 and not s['lines'])
+        self.sides.setToolTip('双行或竖排请在「文字」里调整左右和上下留白。' if s['lines'] else '')
+        title=s['title'] if s['layout']==6 else ''
+        self.titleEdit.setText(title);self.signEdit.setText(s['signature'])
+        self.titleFace.setCurrentIndex(s['titleFont'] if s['layout']==6 else 0)
+        self.signFace.setCurrentIndex(s['signFont'])
+        for key,c in [('title',self.titleFace),('sign',self.signFace)]:
+            path=s[key+'FontPath']
+            c.setItemText(6,'本地 · '+Path(path).stem[:6] if path else fonts[6])
+            c.setToolTip(path if path and c.currentIndex()==6 else '')
+        self.numbers['opacity'].setEnabled(overlay)
+        self.margins.setVisible(bool(s['lines']))
+        self.autoMargin.setVisible(max(s['verticalMargin'],s['topMargin'])>=0)
+        self.numbers['size'].setEnabled(not s['lines'] or min(s['verticalMargin'],s['topMargin'])<0)
+        self.signEnabled.setChecked(s['signEnabled'])
+        self.signEnd.setVisible(bool(s['signFill']))
+        paint(self.signColor,[s['signColor']]);paint(self.signEnd,[s['signEnd']])
+        text=title or s['year']
+        self.selectors['lines'].setItemText(0,'单行' if title else '单行  '+text)
+        self.selectors['lines'].setItemText(1,'双行' if title else '双行  '+text[:2]+' / '+text[2:])
         self.ratio.setItemText(7,'智能适配' if not n or s['canvas']!=7 else f"智能适配  {s['adaptive']:.2f} ∶ 1")
         self.regions.setVisible(s['layout']==4 or s['mode']==14)
         self.regions.setEnabled(bool(n))
@@ -374,8 +495,14 @@ class Window(QMainWindow):
         col=QColorDialog.getColor(QColor(self.state[key]),self)
         if col.isValid():self.setting(key,col.name())
     def setting(self,k,v,regen=False):
+        # Only the layout picker's activation means "show template digits".
+        # Editing text calls applyTitle directly. Restoring state never calls setting.
+        if k=='layout' and v==6:
+            s=self.state
+            if s['layout']==6 and not (s['title'] or s['titleFont'] or s['titleFontPath']):return
+            return self.applyTitle(title='',titleFont=0,titleFontPath='')
         if k=='footer' and self.state['canvas']:regen=True
-        if k in ('lines','dx','dy','size','sides','year'):
+        if k in ('lines','dx','dy','size','sides','year','verticalMargin','topMargin'):
             n=len(self.state['paths'])
             if full_page(self.state,n) and full_page(dict(self.state,**{k:v}),n):regen=False
         if self.state[k]==v:return
@@ -438,14 +565,23 @@ class Window(QMainWindow):
         update()
         if dlg.exec():
             self.remember();s['edit']=values();self.refresh()
-    def runjob(self,title,fn,callback):
+    def runjob(self,title,fn,callback,retry=None):
         if self.job:return
         self.status.setText(title);self.centralWidget().setDisabled(True);self.setAcceptDrops(False)
         job=self.job=Job(self);job.fn=fn
         def end(result,error):
             job.wait();self.job=None;job.deleteLater()
             self.centralWidget().setEnabled(True);self.setAcceptDrops(True)
-            if error:self.status.setText('操作失败');self.message(error)
+            if error:
+                self.status.setText('导出失败' if retry else '操作失败')
+                if retry:
+                    dlg=QMessageBox(QMessageBox.Warning,'导出失败',error,parent=self)
+                    dlg.setTextFormat(Qt.PlainText)
+                    again=dlg.addButton('调整后重试',QMessageBox.AcceptRole)
+                    dlg.addButton('关闭',QMessageBox.RejectRole)
+                    dlg.exec()
+                    if dlg.clickedButton()==again:QTimer.singleShot(0,retry)
+                else:self.message(error)
             else:callback(result)
         job.done.connect(end,Qt.QueuedConnection);job.start()
     def closeEvent(self,e):
@@ -533,6 +669,21 @@ class Window(QMainWindow):
                 for k,v in options.items():s.setdefault(k,copy.deepcopy(v))
             if not isinstance(s,dict) or set(s)!=set(fresh()) or len(s['plans'])!=3 or not (len(s['year'])==4 and s['year'].isdigit()):raise ValueError('无效工程')
             if not .25<=board.aspect(s)<=4 or s['lines'] not in range(3) or not 15<=s['size']<=150 or max(abs(s['dx']),abs(s['dy']))>100:raise ValueError('无效画布')
+            limits={'signFont':(0,9),'titleFont':(0,9),'signOpacity':(0,100),'opacity':(0,100),'signSize':(1,35),'signX':(-100,100),'signY':(-100,100),'signFill':(0,2),'verticalMargin':(-1,47),'topMargin':(-1,47)}
+            for k,(lo,hi) in limits.items():
+                if type(s[k]) is not int or not lo<=s[k]<=hi:raise ValueError('无效文字参数')
+            for k,n in [('title',60),('signature',60)]:
+                if not isinstance(s[k],str) or len(s[k])>n:raise ValueError('无效标题或署名')
+            # 2.1.0 used font 0 as implicit bold when a title was present.
+            if s['title'].strip() and not s['titleFont']:s['titleFont']=1
+            for k in ['signColor','signEnd']:
+                if not isinstance(s[k],str) or not QColor.isValidColorName(s[k]):raise ValueError('无效署名颜色')
+            for k in ['title','sign']:
+                if s[k+'Font']==6:
+                    path=Path(s[k+'FontPath'])
+                    if not path.is_file() or path.suffix.lower() not in ('.ttf','.otf','.ttc'):
+                        self.message('找不到本地字体，将改用黑体。可在「文字」里重新选择。')
+                        s[k+'Font']=1;s[k+'FontPath']=''
             if s["cover"] and not Path(s["cover"]).is_file():s["cover"]=""
             missing=[p for p in s['paths'] if not Path(p).is_file()]
             if missing:
@@ -608,13 +759,47 @@ class Window(QMainWindow):
             picture.setPixmap(pix(frame(min(1,u))))
             if u>=1:timer.stop()
         tick();timer.timeout.connect(tick);timer.start(42);dlg.exec();timer.stop();timer.timeout.disconnect();dlg.deleteLater()
+    def exportDir(self,kind):
+        path=self.destinations.get(kind) or QStandardPaths.writableLocation(kind)
+        return Path(path) if path and Path(path).is_dir() else Path.home()
+    def revealExport(self):
+        if self.lastFolder and not QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.lastFolder))):
+            self.message('请在资源管理器中打开 '+str(self.lastFolder))
+    def exported(self,paths,kind):
+        dest=Path(paths[-1]).absolute()
+        self.lastFolder=dest.parent
+        self.destinations[kind]=self.lastFolder
+        self.exportFolder.setToolTip(str(self.lastFolder));self.exportFolder.show()
+        self.status.setText('已导出 '+(str(dest) if len(paths)==1 else f'{len(paths)} 张图片至 {dest.parent}'))
+    def prepareExport(self,paths,video=False):
+        s=self.state
+        sources=set(s['paths'])
+        if s.get('cover') and s['layout']==3:sources.add(s['cover'])
+        if video and s.get('music'):sources.add(s['music'])
+        try:
+            protected={os.path.normcase(os.path.realpath(p)) for p in sources}
+            for key in ('title','sign'):
+                protected.add(os.path.normcase(os.path.realpath(font_source(s,key))))
+            for p in paths:
+                if os.path.normcase(os.path.realpath(p)) in protected:raise ValueError('请另选文件名，避免覆盖素材。')
+            missing=[p for p in sources if not Path(p).is_file()]
+            if missing:raise ValueError('素材已移动或删除，请先恢复或替换。\n'+'\n'.join(missing[:5]))
+            changed=[p for p in s['paths'] if os.stat(p).st_mtime_ns!=self.meta[p]['m']]
+            if changed:
+                if not self.ask(f'{len(changed)} 张原图已更新，是否保留排版并使用最新文件？'):return False
+                self.meta.update({p:info(p) for p in changed});self.refresh()
+        except Exception as e:
+            self.message(str(e));return False
+        self.exportFolder.hide()
+        return True
     def movie(self):
         from motion import encode
         s=self.state
         if s['animation']==6 and not s['music']:return self.message('请先选择音乐')
-        p=QFileDialog.getSaveFileName(self,'导出视频',s['year']+' 年度照片墙.mp4','视频 (*.mp4)')[0]
-        if not p:return
-        self.runjob('正在制作视频…',lambda:encode(s,self.plan(),self.meta,p,self.progress.emit),lambda p:self.status.setText('已导出 '+Path(p).name))
+        kind=QStandardPaths.MoviesLocation
+        p=QFileDialog.getSaveFileName(self,'导出视频',str(self.exportDir(kind)/(s['year']+' 年度照片墙.mp4')),'视频 (*.mp4)')[0]
+        if not p or not self.prepareExport([p],True):return
+        self.runjob('正在制作视频…',lambda:encode(s,self.plan(),self.meta,p,self.progress.emit),lambda p:self.exported([p],kind),self.movie)
     def output(self):
         dlg=QDialog(self);dlg.setWindowTitle('导出图片');l=layout(dlg,margin=20,space=14)
         size=combo(['原始尺寸','4K','8K','自定义']);width=spin(160,board.preview_width(self.state,12000),board.preview_width(self.state,W),' px');height=label('');fmt=combo(['PNG','JPG']);quality=spin(1,100,95,' %')
@@ -629,25 +814,28 @@ class Window(QMainWindow):
         row(l,None,button('取消',dlg.reject),button('导出',dlg.accept,'primary'));update()
         if not dlg.exec():return
         ext=fmt.currentText().lower();w=width.value();q=quality.value()
+        kind=QStandardPaths.PicturesLocation
         if batch.isChecked():
-            folder=QFileDialog.getExistingDirectory(self,'批量导出')
+            folder=QFileDialog.getExistingDirectory(self,'批量导出',str(self.exportDir(kind)))
             if not folder:return
             stamp=datetime.datetime.now().strftime('%Y%m%d_%H%M%S_%f')
             jobs=[(plan,str(Path(folder)/f"{self.state['year']}_{stamp}_方案{i+1}.{ext}")) for i,plan in enumerate(self.state['plans'])]
         else:
-            path=QFileDialog.getSaveFileName(self,'导出图片',self.state['year']+' 年度总结.'+ext,ext.upper()+' (*.'+ext+')')[0]
+            path=QFileDialog.getSaveFileName(self,'导出图片',str(self.exportDir(kind)/(self.state['year']+' 年度总结.'+ext)),ext.upper()+' (*.'+ext+')')[0]
             if not path:return
-            if os.path.normcase(os.path.abspath(path)) in {os.path.normcase(p) for p in self.state['paths']+[self.state['cover']]}:return self.message('请另选文件名，避免覆盖原图')
             jobs=[(self.plan(),path)]
+        paths=[path for _,path in jobs]
+        if not self.prepareExport(paths):return
         def work():
-            for plan,path in jobs:
-                im=render(self.state,plan,self.meta,w,True)
-                tmp=Path(path+'.part')
-                im.save(tmp,'PNG' if ext=='png' else 'JPEG',quality=q,subsampling=0,compress_level=4)
-                tmp.replace(path)
-                del im
-            return len(jobs)
-        self.runjob('正在从原图导出…',work,lambda count:self.status.setText(f'已导出 {count} 张图片'))
+            for i,(plan,path) in enumerate(jobs):
+                try:
+                    with pending_export(path) as tmp, render(self.state,plan,self.meta,w,True) as im:
+                        im.save(tmp,'PNG' if ext=='png' else 'JPEG',quality=q,subsampling=0,compress_level=4)
+                except Exception as e:
+                    if i:raise OSError(f'已导出 {i} 张至 {Path(path).parent}，后续导出失败。\n{e}') from e
+                    raise
+            return paths
+        self.runjob('正在从原图导出…',work,lambda files:self.exported(files,kind),self.output)
 
 if __name__=='__main__':
     app=QApplication(sys.argv);app.setApplicationName('ShiguangWall');app.setStyle('Fusion')
@@ -664,6 +852,26 @@ if __name__=='__main__':
             assert len(w.plan())==20
             render(w.state,w.plan(),w.meta,3840,True).save(str(Path(root)/'test.jpg'))
             from motion import encode
+            for k in (7,8,9):
+                assert Path(font_source(dict(titleFont=k),'title')).stat().st_size>100000
+                w.state.update(layout=6,title='摄影总结',titleFont=k,opacity=80,signature='猫吃鱼',signEnabled=True,signFont=9,signFill=1)
+                w.refresh()
+            assert w.titleFace.itemText(0)=='模板数字' and not w.titleFace.view().isRowHidden(0)
+            saved=copy.deepcopy(w.state)
+            w.titleFace.activated.emit(0)
+            assert w.state==dict(saved,title='',titleFont=0)
+            assert w.titleEdit.text()==''
+            w.titleEdit.setText('2026');w.titleEdit.editingFinished.emit()
+            assert w.state['titleFont']==1
+            w.titleFace.activated.emit(0)
+            assert w.state==dict(saved,title='',titleFont=0)
+            w.selectors['layout'].activated.emit(7)
+            w.state.update(title='摄影总结',titleFont=7,titleFontPath='old.ttf')
+            previous=copy.deepcopy(w.state)
+            w.selectors['layout'].activated.emit(6)
+            assert w.state==dict(previous,layout=6,title='',titleFont=0,titleFontPath='')
+            w.undo.click();assert w.state==previous
+            w.redo.click();assert w.titleFace.currentIndex()==0 and not w.titleEdit.text()
             w.state.update(seconds=3,quality=0,footer=True)
             encode(w.state,w.plan(),w.meta,str(Path(root)/'test.mp4'))
             assert city((39.90,116.40))

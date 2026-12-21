@@ -17,10 +17,10 @@ class Movie {
  Movie(Wall wall,int m,int width,int height,boolean full,String song,int seconds)throws Exception{
   this.wall=wall;w=width;h=height;mode=m;music=song;
   rw=Math.min(width,Math.round(height*wall.outputRatio()));rh=wall.bodyHeight(rw);
-  if(wall.overlay()&&(mode==0||mode==1||mode==2||mode==4||mode==6||mode>=8)){
+  if((wall.overlay()||wall.type.signEnabled&&!wall.type.signature.isEmpty()&&wall.layout!=7&&mode!=2)&&(mode==0||mode==1||mode==2||mode==4||mode==6||mode>=8)){
    raw=wall.render(wall.choice,rw,full,true);
    pic=raw.copy(Bitmap.Config.ARGB_8888,true);
-   wall.drawYear(pic,wall.digits(rw,rh),rw,rh,false);
+   wall.annotations(new Canvas(pic),raw,wall.digits(rw,rh),rw,rh);
   }else pic=wall.render(wall.choice,rw,full);
   ambient=Bitmap.createScaledBitmap(pic,22,12,true);
   image=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);cv=new Canvas(image);
@@ -108,15 +108,16 @@ class Movie {
     cv.drawBitmap(raw==null?pic:raw,r,r,paint);cv.restore();
    }
    if(raw!=null){
-    cv.save();cv.clipPath(digits);cv.drawBitmap(pic,0,0,null);cv.restore();
-    if(wall.stroke>0){
-     paint.setColor(wall.ink);paint.setStyle(Paint.Style.STROKE);
-     paint.setStrokeWidth(2*Math.max(1,rw*wall.stroke/1000f));
-     cv.save();cv.clipOutPath(digits);cv.drawPath(digits,paint);cv.restore();paint.setStyle(Paint.Style.FILL);
-    }
+    // Recompose the actual text, including semi-transparent strokes and
+    // the independent signature. A clip of the final image leaks future tiles.
+    wall.annotations(cv,raw,digits,rw,rh);
    }
   }
   cv.restore();
+ }
+ void recycle(){
+  cv.setBitmap(null);
+  for(Bitmap b:new Bitmap[]{pic,raw,image,next,ambient})if(b!=null&&!b.isRecycled())b.recycle();
  }
  MediaFormat audio(MediaExtractor ex)throws Exception{
   try(ParcelFileDescriptor fd=wall.cr.openFileDescriptor(Uri.parse(music),"r")){ex.setDataSource(fd.getFileDescriptor());}
@@ -144,14 +145,44 @@ class Movie {
    }
   }
  }
+ static class Encoder {
+  String name;int width,height,bitrate,format;
+ }
+ static Encoder encoder(int w,int h,int offset){
+  MediaCodecInfo[] all=new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos();
+  Set<String> seen=new HashSet<>();
+  for(int align:new int[]{2,8,16})for(MediaCodecInfo codec:all)if(codec.isEncoder()){
+   try{
+    MediaCodecInfo.CodecCapabilities cap=codec.getCapabilitiesForType("video/avc");
+    MediaCodecInfo.VideoCapabilities video=cap.getVideoCapabilities();
+    if(video==null)continue;
+    int width=w-w%align,height=h-h%align;
+    if(!video.areSizeAndRateSupported(width,height,24))continue;
+    boolean flexible=false;for(int format:cap.colorFormats)if(format==MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)flexible=true;
+    if(!flexible||!seen.add(codec.getName()+"/"+width+"/"+height)||offset-->0)continue;
+    Encoder e=new Encoder();e.name=codec.getName();e.width=width;e.height=height;
+    e.bitrate=video.getBitrateRange().clamp(width*height*5);
+    return e;
+   }catch(IllegalArgumentException ignored){}
+  }
+  return null;
+ }
  void encode(File file,int seconds,Main.NumberFn progress)throws Exception{
+  Encoder e=encoder(w,h,0);
+  if(e==null||e.width!=w||e.height!=h)throw new IOException("设备不支持该视频尺寸");
+  encode(file,seconds,progress,e);
+ }
+ void encode(File file,int seconds,Main.NumberFn progress,Encoder enc)throws Exception{
+
   MediaFormat format=MediaFormat.createVideoFormat("video/avc",w,h);
   int fps=24,n=seconds*fps;
-  format.setInteger(MediaFormat.KEY_BIT_RATE,w*h*5);format.setInteger(MediaFormat.KEY_FRAME_RATE,fps);format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL,1);
+  format.setInteger(MediaFormat.KEY_BIT_RATE,enc.bitrate);format.setInteger(MediaFormat.KEY_FRAME_RATE,fps);format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL,1);
   format.setInteger(MediaFormat.KEY_COLOR_FORMAT,MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible);
-  MediaCodec codec=MediaCodec.createEncoderByType("video/avc");MediaMuxer mux=new MediaMuxer(file.getPath(),MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+  MediaCodec codec=null;MediaMuxer mux=null;
   MediaExtractor ex=new MediaExtractor();
   try{
+   codec=MediaCodec.createByCodecName(enc.name);
+   mux=new MediaMuxer(file.getPath(),MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
    int track=-1,audioTrack=-1;
    if(!music.isEmpty())audioTrack=mux.addTrack(audio(ex));
    codec.configure(format,null,null,MediaCodec.CONFIGURE_FLAG_ENCODE);codec.start();
@@ -187,6 +218,10 @@ class Movie {
     }
    }
    mux.stop();
-  }finally{ex.release();codec.release();mux.release();}
+  }finally{
+   ex.release();
+   if(codec!=null)try{codec.release();}catch(Exception ignored){}
+   if(mux!=null)try{mux.release();}catch(Exception ignored){}
+  }
  }
 }

@@ -7,10 +7,13 @@ if(!$env:JAVA_HOME){$env:JAVA_HOME="C:\Program Files\Android\Android Studio\jbr"
 $env:Path="$env:JAVA_HOME\bin;$env:Path"
 function Invoke-BuildTool([string]$tool){ & $tool @args; if($LASTEXITCODE){throw "$tool failed"} }
 New-Item -Force -ItemType Directory build/classes,build/dex,dist | Out-Null
-New-Item -Force -ItemType Directory build/assets | Out-Null
-Copy-Item -LiteralPath ../cities.json -Destination build/assets/cities.json -Force
+New-Item -Force -ItemType Directory build/packedAssets | Out-Null
+Copy-Item -LiteralPath ../cities.json -Destination build/packedAssets/cities.json -Force
+foreach($name in 'brush','happy','pen'){
+ Copy-Item -LiteralPath "../fonts/$name.ttf","../fonts/$name-OFL.txt" -Destination build/packedAssets -Force
+}
 Invoke-BuildTool "$bt\aapt2.exe" compile --dir res -o build/res.zip
-Invoke-BuildTool "$bt\aapt2.exe" link -A build/assets -I $jar --manifest AndroidManifest.xml -o build/base.apk build/res.zip
+Invoke-BuildTool "$bt\aapt2.exe" link -A build/packedAssets -I $jar --manifest AndroidManifest.xml -o build/base.apk build/res.zip
 $files=(Get-ChildItem src -Filter *.java).FullName
 Invoke-BuildTool javac -encoding UTF-8 -source 8 -target 8 -bootclasspath $jar -classpath "$bt\core-lambda-stubs.jar" -d build/classes @files
 Invoke-BuildTool jar cf build/app.jar -C build/classes .

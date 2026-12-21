@@ -16,7 +16,12 @@ class Board {
   float a=w.bodyRatio(),gap=(W-2*w.margin()-4297)/3225f,unit=(B-Y)/1075f;
   float bw=cols+gap*(cols-1),bh=rows*unit+.36f*(rows-1);
   float scale=Math.min(Math.min(.97f/bw,.96f/a/bh),w.size*.01f*Math.min((1-w.sides*.02f)/bw,(rows==1?.66f:.84f)/a/bh));
-  float dw=W*scale,dh=H*a*scale,left=(W-dw*bw)*(.5f+w.dx/200f),top=(H-dh*bh)*(.5f+w.dy/200f),prev=0;
+  // Recompute both the glyphs and the surrounding openings. A manual
+  // margin is independent of the aspect-fit constraint on the other axis.
+  float dw=W*scale,dh=H*a*scale;
+  if(rows>1&&w.type.verticalMargin>=0)dw=W*(1-w.type.verticalMargin*.02f)/bw;
+  if(rows>1&&w.type.topMargin>=0)dh=H*(1-w.type.topMargin*.02f)/bh;
+  float left=Math.max(0,W-dw*bw)*(.5f+w.dx/200f),top=Math.max(0,H-dh*bh)*(.5f+w.dy/200f),prev=0;
   for(int j=0;j<rows;j++){
    float y=top+j*(unit+.36f)*dh,bottom=y+unit*dh,edge=0;
    if(y>prev)out.add(new Zone(0,prev,W,y,false));
@@ -32,6 +37,7 @@ class Board {
    if(edge<W)out.add(new Zone(edge,y,W,bottom,false));
   }
   if(prev<H)out.add(new Zone(0,prev,W,H,false));
+  out.removeIf(z->z.width()<.01f||z.height()<.01f);
   return out;
  }
  // Search both horizontal and vertical strips before allocating any bitmaps.

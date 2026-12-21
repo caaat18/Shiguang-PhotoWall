@@ -128,6 +128,13 @@ def typography(s,geometry,starts,widths):
     scale=min((1-2*s.get('sides',4)/100)/bw,(.84 if lines>1 else .66)/a/bh)*s.get('size',100)/100
     scale=min(scale,.97/bw,.96/a/bh)
     dw=scale*W;dh=scale*a*H
+    # A tall stack often hits the height limit first. Manual margins must
+    # change each axis independently, including in embedded photo layouts.
+    if lines>1:
+        if s.get('verticalMargin',-1)>=0:
+            dw=(1-s['verticalMargin']/50)*W/bw
+        if s.get('topMargin',-1)>=0:
+            dh=(1-s['topMargin']/50)*H/bh
     left=(W-dw*bw)*(.5+s.get('dx',0)/200)
     top=(H-dh*bh)*(.5+s.get('dy',0)/200)
     outer2=[];bars2=[]
