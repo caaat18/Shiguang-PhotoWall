@@ -74,7 +74,7 @@ class View(QGraphicsView):
             return
         if e.button()==Qt.MiddleButton or e.modifiers() & Qt.ControlModifier or i==None:
             self.drag=e.position();self.setCursor(Qt.ClosedHandCursor)
-        elif not self.w.plan()[i]['lock']:
+        elif not self.w.plan()[i]['lock'] and self.w.state.get('layout')!=8:
             self.start=i;self.setCursor(Qt.ClosedHandCursor)
     def mouseMoveEvent(self,e):
         if self.drag!=None:
@@ -92,6 +92,7 @@ class View(QGraphicsView):
         if i!=None and j!=None and i!=j and not self.w.plan()[i]['lock']:self.w.swap(i,j)
     def mouseDoubleClickEvent(self,e):
         self.start=None
+        if self.w.state.get('layout')==8:return
         i=self.hit(e)
         if i!=None:self.w.edit(i)
         elif not self.w.state['paths']:self.w.add()
@@ -386,7 +387,7 @@ class Window(QMainWindow):
             tmp.write_text(json.dumps(self.state,ensure_ascii=False),encoding='utf8');tmp.replace(p)
         except Exception as e:self.message('保存失败 '+str(e))
     def refresh(self,save=True,redraw=True):
-        s=self.state;n=len(s['paths'])
+        s=self.state;n=len(s['paths']);colorwall_mode=s['layout']==8
         if len(self.meta)>n+80:
             active={p for item in [s,*self.history,*self.future] for p in item['paths']}
             self.meta={p:v for p,v in self.meta.items() if p in active}
@@ -405,20 +406,21 @@ class Window(QMainWindow):
         self.follow.setChecked(s['follow']);self.portrait.setVisible(not s['follow'])
         for k,c in self.numbers.items():
             c.blockSignals(True);c.setValue(s[k]);c.blockSignals(False)
-        self.ink.setEnabled(bool(s['stroke']) and s['layout'] in (0,6));paint(self.ink,[s['ink']])
+        self.ink.setEnabled(bool(s['stroke']) and s['layout'] in (0,6,8));paint(self.ink,[s['ink']])
         self.tabs.setTabEnabled(1,s['layout']!=7)
         self.coverBtn.setVisible(s['layout']==3)
-        overlay=s['layout'] in (0,6)
+        overlay=s['layout'] in (0,6,8)
         self.solid.setVisible(overlay and s['style']==11)
         self.editGradient.setVisible(overlay and s['style'] not in (3,4,5,11))
         self.solid.setStyleSheet('background:'+s['solid']+';color:'+('#111111' if QColor(s['solid']).lightness()>128 else '#ffffff'))
-        self.selectors['pattern'].setEnabled(s['layout'] in (0,6,7))
+        self.selectors['pattern'].setEnabled(s['layout'] in (0,6,7) and not colorwall_mode)
         self.numbers['stroke'].setEnabled(overlay)
         self.sides.setEnabled(s['layout']!=7 and not s['lines'])
         self.sides.setToolTip('双行或竖排请在「文字」里调整左右和上下留白。' if s['lines'] else '')
         title=s['title'] if s['layout']==6 else ''
         self.titleEdit.setText(title);self.signEdit.setText(s['signature'])
         self.titleFace.setCurrentIndex(s['titleFont'] if s['layout']==6 else 0)
+        self.titleEdit.setEnabled(not colorwall_mode);self.titleFace.setEnabled(not colorwall_mode)
         self.signFace.setCurrentIndex(s['signFont'])
         for key,c in [('title',self.titleFace),('sign',self.signFace)]:
             path=s[key+'FontPath']
@@ -435,13 +437,23 @@ class Window(QMainWindow):
         self.selectors['lines'].setItemText(0,'单行' if title else '单行  '+text)
         self.selectors['lines'].setItemText(1,'双行' if title else '双行  '+text[:2]+' / '+text[2:])
         self.ratio.setItemText(7,'智能适配' if not n or s['canvas']!=7 else f"智能适配  {s['adaptive']:.2f} ∶ 1")
-        self.regions.setVisible(s['layout']==4 or s['mode']==14)
-        self.regions.setEnabled(bool(n))
+        self.regions.setVisible((s['layout']==4 or s['mode']==14) and not colorwall_mode)
+        self.regions.setEnabled(bool(n) and not colorwall_mode)
         self.mode.setToolTip('时间相关排版优先使用拍摄时间，缺失时使用文件修改时间')
         self.selectors['style'].setEnabled(overlay)
+        # 色阶九宫格自己负责色序和格子；这些旧排序/补边控件不参与它的渲染。
+        self.mode.setEnabled(not colorwall_mode);self.repeat.setEnabled(not colorwall_mode)
+        self.extend.setEnabled(not colorwall_mode);self.stretch.setEnabled(not colorwall_mode)
+        self.gap.setEnabled(not colorwall_mode);self.coverBtn.setEnabled(not colorwall_mode)
+        self.mode.setToolTip('色阶九宫格固定按冷蓝到暖红排列' if colorwall_mode else '时间相关排版优先使用拍摄时间，缺失时使用文件修改时间')
+        for key in ('tone','animation','quality'):
+            self.selectors[key].setEnabled(not colorwall_mode)
+        for widget in (self.power,self.bg,self.caption,self.duration):
+            widget.setEnabled(not colorwall_mode)
         self.footer.setChecked(s['footer']);self.portrait.setChecked(s['portrait']);self.caption.setText(s['caption'])
+        self.footer.setEnabled(not colorwall_mode)
         self.audioLabel.setText(Path(s['music']).name if s['music'] else '无背景音乐')
-        self.previewBtn.setEnabled(bool(self.plan()));self.movieBtn.setEnabled(bool(self.plan()))
+        self.previewBtn.setEnabled(bool(self.plan()) and not colorwall_mode);self.movieBtn.setEnabled(bool(self.plan()) and not colorwall_mode)
         if not redraw:
             if save:self.write(self.auto)
             return
@@ -457,7 +469,7 @@ class Window(QMainWindow):
         paint(self.yearcolor,self.pal[0])
         for i,b in enumerate(self.suggestions):
             b.setEnabled(bool(n));paint(b,self.pal[i] if n else ['#777a80'])
-        self.manage.setEnabled(bool(n));self.reflow.setEnabled(bool(n));self.export.setEnabled(bool(self.plan()))
+        self.manage.setEnabled(bool(n));self.reflow.setEnabled(bool(n) and not colorwall_mode);self.export.setEnabled(bool(self.plan()))
         for j,b in enumerate(self.cards):
             b.setChecked(j==s['index']);b.setEnabled(bool(self.plan()))
             b.setIcon(QIcon(pix(render(s,s['plans'][j],self.meta,board.preview_width(s,280)))) if self.plan() else QIcon())
@@ -473,12 +485,17 @@ class Window(QMainWindow):
         self.view.fit()
         if not self.plan():
             hint='拖入照片或文件夹'
+        elif colorwall_mode:
+            hint=f'色阶九宫格 · {len(self.plan())} 张照片自动分成 {min(9,len(self.plan()))} 组   ·   拖动换位已关闭'
         elif s['pattern']==2 and s['layout'] in (0,6,7):hint='右键设为主图   ·   拖动换位'
         else:hint='拖动换位   ·   双击调整   ·   右键更多'
         self.status.setText(hint)
         if save:self.write(self.auto)
     def canvasChoice(self,i):
         s=self.state
+        if s['layout']==8 and i not in (1,2):
+            self.refresh(False)
+            return
         self.ratio.setCurrentIndex(s['canvas'])
         if i!=6:return self.setting('canvas',i,True)
         d=QDialog(self);d.setWindowTitle('自定义比例');l=layout(d,margin=18)
@@ -497,6 +514,15 @@ class Window(QMainWindow):
     def setting(self,k,v,regen=False):
         # Only the layout picker's activation means "show template digits".
         # Editing text calls applyTitle directly. Restoring state never calls setting.
+        if k=='layout' and v==8:
+            if self.state['layout']==8:return
+            if not self.unlockOK():return self.refresh(False)
+            self.remember();s=self.state
+            s.update(layout=8,title='',titleFont=0,titleFontPath='',footer=False,pattern=0)
+            if s['canvas'] not in (1,2):s['canvas']=1
+            s['year']='2026'
+            self.generate();self.refresh()
+            return
         if k=='layout' and v==6:
             s=self.state
             if s['layout']==6 and not (s['title'] or s['titleFont'] or s['titleFontPath']):return
@@ -506,6 +532,9 @@ class Window(QMainWindow):
             n=len(self.state['paths'])
             if full_page(self.state,n) and full_page(dict(self.state,**{k:v}),n):regen=False
         if self.state[k]==v:return
+        if k=='canvas' and self.state['layout']==8 and v not in (1,2):
+            self.refresh(False)
+            return
         if regen and (k!='mode' or v==14) and not self.unlockOK():self.refresh(False);return
         self.remember();self.state[k]=v
         if regen:self.generate(k=='mode' and v!=14)
@@ -534,6 +563,11 @@ class Window(QMainWindow):
         self.refresh()
     def menu(self,i,pos):
         s=self.plan()[i];menu=QMenu(self)
+        if self.state['layout']==8:
+            menu.addAction('替换照片',lambda:self.replace(i))
+            menu.addAction('移除照片',lambda:self.remove([s['p']]))
+            menu.exec(pos)
+            return
         if self.state['layout'] in (0,6,7):
             def feature():
                 if not self.unlockOK():return
@@ -635,6 +669,7 @@ class Window(QMainWindow):
         for plan in self.state['plans']:
             for a in plan:
                 if a['p']==old:a.update(p=p,edit=[1,.5,.5])
+        if self.state['layout']==8:self.generate()
         self.refresh()
     def remove(self,paths):
         if paths and self.unlockOK():
@@ -746,6 +781,7 @@ class Window(QMainWindow):
     def previewMovie(self):
         from motion import frame_source,soundtrack,video_size
         s=self.state
+        if s.get('layout')==8:return self.message('色阶九宫格用来导出一张静态横图，动画和视频请切回其他排版。')
         if s['animation']==6 and not s['music']:return self.message('请先选择音乐')
         try:
             beats=soundtrack(s['music'],s['seconds'])[1] if s['music'] else []
@@ -795,6 +831,7 @@ class Window(QMainWindow):
     def movie(self):
         from motion import encode
         s=self.state
+        if s.get('layout')==8:return self.message('色阶九宫格用来导出一张静态横图，动画和视频请切回其他排版。')
         if s['animation']==6 and not s['music']:return self.message('请先选择音乐')
         kind=QStandardPaths.MoviesLocation
         p=QFileDialog.getSaveFileName(self,'导出视频',str(self.exportDir(kind)/(s['year']+' 年度照片墙.mp4')),'视频 (*.mp4)')[0]
@@ -802,8 +839,11 @@ class Window(QMainWindow):
         self.runjob('正在制作视频…',lambda:encode(s,self.plan(),self.meta,p,self.progress.emit),lambda p:self.exported([p],kind),self.movie)
     def output(self):
         dlg=QDialog(self);dlg.setWindowTitle('导出图片');l=layout(dlg,margin=20,space=14)
+        colorwall_mode=self.state['layout']==8
         size=combo(['原始尺寸','4K','8K','自定义']);width=spin(160,board.preview_width(self.state,12000),board.preview_width(self.state,W),' px');height=label('');fmt=combo(['PNG','JPG']);quality=spin(1,100,95,' %')
         batch=QCheckBox('批量导出三套方案')
+        batch.setEnabled(not colorwall_mode)
+        if colorwall_mode:batch.setToolTip('色阶九宫格只导出一张成品图')
         def update():
             width.setEnabled(size.currentIndex()==3)
             if size.currentIndex()!=3:width.setValue(board.preview_width(self.state,[W,3840,7680][size.currentIndex()]))
@@ -821,7 +861,8 @@ class Window(QMainWindow):
             stamp=datetime.datetime.now().strftime('%Y%m%d_%H%M%S_%f')
             jobs=[(plan,str(Path(folder)/f"{self.state['year']}_{stamp}_方案{i+1}.{ext}")) for i,plan in enumerate(self.state['plans'])]
         else:
-            path=QFileDialog.getSaveFileName(self,'导出图片',str(self.exportDir(kind)/(self.state['year']+' 年度总结.'+ext)),ext.upper()+' (*.'+ext+')')[0]
+            default_name=self.state['year']+(' 色阶九宫格' if colorwall_mode else ' 年度总结')+'.'+ext
+            path=QFileDialog.getSaveFileName(self,'导出图片',str(self.exportDir(kind)/default_name),ext.upper()+' (*.'+ext+')')[0]
             if not path:return
             jobs=[(self.plan(),path)]
         paths=[path for _,path in jobs]
@@ -874,6 +915,13 @@ if __name__=='__main__':
             w.redo.click();assert w.titleFace.currentIndex()==0 and not w.titleEdit.text()
             w.state.update(seconds=3,quality=0,footer=True)
             encode(w.state,w.plan(),w.meta,str(Path(root)/'test.mp4'))
+            w.selectors['layout'].activated.emit(8)
+            assert w.state['layout']==8 and w.state['canvas']==1 and w.state['year']=='2026' and not w.state['footer']
+            assert len(w.plan())==20 and render(w.state,w.plan(),w.meta,640,False).size==(640,360)
+            w.canvasChoice(2)
+            assert w.state['canvas']==2 and render(w.state,w.plan(),w.meta,640,False).size==(640,480)
+            w.canvasChoice(0)
+            assert w.state['canvas']==2
             assert city((39.90,116.40))
             w.close()
         sys.exit(0)
@@ -883,5 +931,3 @@ if __name__=='__main__':
     if area.width()<1250 or area.height()<780:w.showMaximized()
     else:w.show()
     sys.exit(app.exec())
-
-

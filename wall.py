@@ -1,4 +1,5 @@
 from studio import *
+import colorwall
 import board
 from PIL import Image, ImageOps, ImageDraw
 import os, math, random, colorsys, statistics, datetime
@@ -114,7 +115,7 @@ def shape(state):
 
 def full_page(s,n):
     k=s.get('layout',0)
-    return k in (6,7) or (k==0 and (s.get('pattern') or (not s.get('repeat') and n<max(32,len(shape(s)[0])+6))))
+    return k in (6,7,8) or (k==0 and (s.get('pattern') or (not s.get('repeat') and n<max(32,len(shape(s)[0])+6))))
 
 def zones_for(state):
     outer,inner=shape(state)
@@ -166,6 +167,8 @@ def grid(year,n,aspect,seed,zones):
     return slots,rows
 
 def arrange(state,meta,seed,old=None):
+    if state.get('layout')==8:
+        return colorwall.arrange(state,meta,seed,old)
     rng=random.Random(seed)
     paths=list(meta)
     n=len(paths)
@@ -430,6 +433,8 @@ def tile(im,w,h,edit,stretch,bg='#ffffff',extend=True):
 
 
 def render(state,plan,meta,width=1650,full=False):
+    if state.get('layout')==8:
+        return colorwall.render(state,plan,meta,width,full)
     height=board.body_height(state,width)
     out=Image.new('RGB',(width,height),state['bg'] if plan else '#363b44')
     layout=state.get('layout',0)

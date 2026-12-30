@@ -6,7 +6,7 @@ from pathlib import Path
 from functools import lru_cache
 import math,os,colorsys,datetime,json,random
 styles=['原始渐变','磨砂玻璃','液态玻璃','金属银','香槟金','玫瑰金','霓虹灯','立体浮雕','胶片颗粒','透明镂空','极光','纯色']
-layouts=['数字外拼图','数字内 · 纯色底','数字内 · 渐变底','数字内 · 主照片','内外双拼图','内彩外黑白','满版拼图 · 叠加年份','满版拼图 · 无文字']
+layouts=['数字外拼图','数字内 · 纯色底','数字内 · 渐变底','数字内 · 主照片','内外双拼图','内彩外黑白','满版拼图 · 叠加年份','满版拼图 · 无文字','色阶九宫格 · 叠加年份']
 tones=['原图','电影感','日系清新','复古胶片','黑金夜景','低饱和','冷调蓝灰']
 animations=['照片汇聚','时间回溯','数字揭晓','镜头拉远','多米诺翻转','色彩点亮','音乐卡点','年份跨越','渐显','飞入','翻转','缩放','波浪','旋入']
 fonts=['模板数字','黑体','宋体','楷体','仿宋','等宽','本地字体…','马善政书法','站酷快乐','龙藏手写']
@@ -155,7 +155,7 @@ def text_layers(out,state,rects,height):
     w=out.width;h=height;short=min(w,h)
     left,top=min(r[0] for r in rects),min(r[1] for r in rects)
     right,bottom=max(r[2] for r in rects),max(r[3] for r in rects)
-    if layout in (0,6):
+    if layout in (0,6,8):
         ink=None
         if layout==6 and state.get('titleFont'):
             lines=state['lines'];size=state['size']/100
